@@ -20,7 +20,7 @@
 1. `documentation/PROJECT_ARCHITECTURE.md`
 2. `documentation/API_CONTRACT.md`
 3. `documentation/STAGE2_BASELINE_REPORT.md`
-4. `documentation/STAGE3_INTEGRATION_PLAN.md`（2026-11-28 已写入，状态 PROPOSED，尚未实现；实现前须重新核对）
+4. `documentation/STAGE3_INTEGRATION_PLAN.md`（2026-11-28 已写入；Stage 3 核心已实现，详见 `documentation/STAGE3_REPORT.md`）
 5. `baseline/stage2-accepted/` 中的实际源码、入口及基线说明。
 
 先列出实际目录树、入口、模块导入关系和运行方式。若目录布局与本文不同，以实际文件为准，报告差异，不擅自移动文件。文档用于理解设计；当前行为与接口以已验收源码为准。若用户需求、接口合同与源码冲突，记录具体文件、函数、行号、影响及建议，必要时请求确认。不要自行把差异解释成已批准的 API 变更。

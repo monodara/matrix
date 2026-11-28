@@ -34,14 +34,14 @@
 | `src/burj-generator-stage2-final.js` | Stage 2 | 建筑生成器（主体、裙楼、尖塔、入口、幕墙） | IMPLEMENTED / USER_VERIFIED（仅 generate/getStats 路径；2026-11-28 扩展验证见报告） |
 | `src/main.js` | Stage 1 | 第一阶段主程序，导入 `./burj-generator.js` | IMPLEMENTED（本次审计未重新验证） |
 | `src/burj-generator.js` | Stage 1 | 第一阶段生成器 | IMPLEMENTED（本次审计未重新验证） |
-| `index.html` | Stage 1 | `main.js` 注释中引用的入口页面 | **本次未提供，无法审计** |
+| `index.html` | Stage 1 | 历史注释中引用的入口，仓库中不存在 | 已由 2026-11-28 新增的 `index-stage1.html` 替代 |
 
-**命名注意事项**：
-- `main-stage2-test.js` 文件头注释仍写作 `src/main.js`、“第一阶段入口”；
-- `burj-generator-stage2-final.js` 文件头注释仍写作 `src/burj-generator.js`；
-- `index-stage2-test.html` 的 `<title>` 为 “Phase 1”，`<script>` 的 `onerror` 提示文案写的是“无法加载 src/main.js”，但实际加载的是 `main-stage2-test.js`。
+**命名注意事项（2026-11-28 已修复）**：
+- `main-stage2-test.js` / `main-stage3.js` 文件头注释已改为实际文件名与阶段；
+- `burj-generator-stage2-final.js` 文件头注释已改为实际文件名；
+- `index-stage2-test.html` / `index-stage3.html` 的 `<title>`、HUD MODE 与 `onerror` 文案均已改为实际阶段与文件名。
 
-以上均为文案问题，不影响运行，但会误导后续维护者。
+修复前的审计记录保留在 `documentation/STAGE2_BASELINE_REPORT.md`，仅作历史追溯。
 
 ---
 
@@ -96,7 +96,7 @@ index.html（未提供）
 |---|---|---|
 | `viewport` | Canvas 容器 | `boot()` / `App` |
 | `hud` | HUD 面板容器 | CSS |
-| `hud-mode` | 模式文本（初始为 “PHASE 1 · GEOMETRY”，运行后被改写为 `PHASE 1 · DESKTOP/MOBILE`） | `App._initHudStatic` |
+| `hud-mode` | 模式文本（Stage 2 初始 “STAGE 2 · FACADE”；Stage 3 初始 “STAGE 3 · DAY”，按 M 切换为 MATRIX） | `App._initHudStatic` / `App._toggleMatrix` |
 | `hud-height` | 高度 | `_initHudStatic` |
 | `hud-setbacks` | 退台数 | `_initHudStatic` |
 | `hud-model-tris` | 模型三角形数 | `_initHudStatic` |
@@ -351,7 +351,7 @@ Scene
 
 | 字段 | 数据源（Stage 2） | 更新时机 |
 |---|---|---|
-| MODE | `PHASE 1 · ${CONFIG.quality.toUpperCase()}`（**仍显示 PHASE 1**） | 初始化一次 |
+| MODE | Stage 2：`STAGE 2 · ${CONFIG.quality.toUpperCase()}`；Stage 3：`STAGE 3 · DAY/MATRIX` | 初始化一次 + 模式切换 |
 | HEIGHT | `data.totalHeight ?? data.measuredHeight ?? 828`，保留 1 位小数 → “828.0 m” | 初始化一次 |
 | SETBACKS | `data.setbacks.length` → 27 | 初始化一次 |
 | MODEL TRIS | `getStats().triangles`（实例构件按实例数相乘） | 初始化一次 |
@@ -416,5 +416,5 @@ _frame()
 | R4 | 材质被多个网格共享，Shader 注入会产生连带影响 | 中（Stage 3 设计约束） |
 | R5 | Stage 2 尖塔和裙楼忽略 config 中的对应字段 | **已修复（2026-11-28）**：config.spire / podium / podium.entrance 对齐为生成器实际参数，生成器直接读取；几何与统计零变化（见 STAGE2_BASELINE_REPORT §4.6） |
 | R6 | 阴影只渲染一次 | 低（Stage 3 不得依赖动态阴影） |
-| R7 | HUD 与标题仍显示 PHASE 1 | **已修复（2026-11-28）**：标题/HUD/onerror/注释改为实际阶段与文件名 |
+| R7 | HUD 与标题曾显示 PHASE 1 | **已修复（2026-11-28）**：标题/HUD/onerror/注释改为实际阶段与文件名 |
 | R8 | 相机可穿入建筑内部；favicon.ico 404 产生控制台噪音 | **已修复（2026-11-28）**：见 §4.4 防穿模与 STAGE2_BASELINE_REPORT §4.5 |

@@ -479,7 +479,7 @@ Stage 2 字段见 §2.4。App 只读取 `triangles`（MODEL TRIS、日志）和 
 | 塔身 UV v | `y / totalHeight` | `y / floorHeight` | 语义变化 |
 | 塔身顶点 | 每个 tier 内共享环顶点 | 每个环带独立顶点 | 拓扑变化 |
 | 塔冠墙面材质组 | GLASS | MECHANICAL | 变化 |
-| 尖塔、裙楼参数来源 | `BURJ_PARAMS.spire/podium` | 内部 `*_ESTIMATE` | 外形变化 |
+| 尖塔、裙楼参数来源 | `BURJ_PARAMS.spire/podium`（原字段） | `BURJ_PARAMS.spire/podium`（2026-11-28 重构后，值与原内部估算常量一致） | Stage 2 与冻结基线外形一致 |
 | 入口 | 拱廊 + InstancedMesh 立柱 | 盒形雨棚 + Mesh 立柱 | 变化 |
 | 幕墙接口 | 无 | getFacadeMeshes/sampleFacade/setFacadeVisible/getFacadeInfo | 新增 |
 | 导出 | BurjKhalifaGenerator, BUILDING_GENERATORS, SURFACE_GROUP, YPlanProfile | 增加 FACADE_STYLE, FACADE_DEFAULTS | 新增 |

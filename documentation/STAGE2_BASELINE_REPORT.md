@@ -32,7 +32,7 @@
 3. 建筑（主体、退台、塔冠、尖塔、裙楼、入口、幕墙）生成并完成渲染，视觉效果被接受；
 4. 天空、PMREM 环境反射、阴影、场地正常显示；
 5. OrbitControls 交互可用；
-6. HUD 正常显示（MODE 文案仍为 PHASE 1）；
+6. HUD 正常显示（MODE 文案在验收时为 PHASE 1，2026-11-28 已改为实际阶段名）；
 7. loader 在首帧后隐藏。
 
 ### 2.2 未被验收覆盖的部分（NEEDS_VERIFICATION）
@@ -87,7 +87,7 @@
 | HEIGHT | `getStats().height`（= measuredHeight） | `data.totalHeight`（配置值） | **已修复**（在 stage2 主程序中）；显示值理论上都是 828.0 |
 | SETBACKS | `getStats().setbacks` | `data.setbacks.length` | **已修复** |
 | MODEL TRIS | `getStats().triangles` | 同字段名，但 Stage 2 的计数包含全部幕墙实例 | 兼容；数值会大幅增加，属于预期变化 |
-| MODE | “PHASE 1 · …” | 仍为 “PHASE 1 · …” | 文案未更新 |
+| MODE | “PHASE 1 · …” | 2026-11-28 起为 “STAGE 2 · …” / “STAGE 3 · …” | **已修复** |
 
 ### 3.4 摄像机高度限制
 
