@@ -69,12 +69,13 @@ const VERTEX_SHADER = /* glsl */ `
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
 
-    float size = uPointSize * uPixelRatio * (800.0 / max(1.0, -mv.z));
+    // 释放后逐渐变细，避免大量粒子叠加成实心色块
+    float size = uPointSize * uPixelRatio * (800.0 / max(1.0, -mv.z)) * mix(1.0, 0.5, local);
     gl_PointSize = clamp(size, 1.0, 64.0);
 
     vLocal = local;
     vCategory = aCategory;
-    vAlpha = mix(0.45, 1.0, ease);
+    vAlpha = mix(0.45, 1.0, ease) * mix(1.0, 0.65, local);
   }
 `;
 
@@ -303,8 +304,8 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
   const uniforms = {
     uTime: { value: 0 },
     uProgress: { value: 0 },
-    uSpread: { value: 75 },
-    uDrift: { value: 6 },
+    uSpread: { value: 300 },
+    uDrift: { value: 18 },
     uPointSize: { value: 5.0 },
     uPixelRatio: { value: Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1) },
     uColor: { value: new THREE.Color(0x39ff6a) },
@@ -534,9 +535,9 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
     setQuality(level) {
       if (disposed) return;
       const presets = {
-        low: { pointSize: 3.5, drift: 3, spread: 50 },
-        mid: { pointSize: 5, drift: 6, spread: 75 },
-        high: { pointSize: 7, drift: 9, spread: 100 }
+        low: { pointSize: 3.5, drift: 8, spread: 180 },
+        mid: { pointSize: 5, drift: 18, spread: 300 },
+        high: { pointSize: 7, drift: 26, spread: 420 }
       };
       const p = presets[level];
       if (!p) return;
