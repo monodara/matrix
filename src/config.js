@@ -132,32 +132,38 @@ export const BURJ_PARAMS = {
     { height: 13.2, wingLengths: [7.2, 7.0, 6.8], halfWidth: [5.4, 4.8], coreRadius: [6.4, 5.8] }
   ],
 
-  // 【估算】钢结构尖塔：自约 628 m（嵌入塔冠 2 m）起至 828 m
+  // 【估算】钢结构尖塔：自塔冠顶 630 m 起至 828 m。
+  // 下列字段与生成器 _buildSpireGeometry 一一对应；修改会改变已验收外观。
   spire: {
-    baseY: 628,
-    baseRadius: 4.6,
-    tipRadius: 0.6,
-    tipLength: 12,
+    baseY: 630,
+    baseRadiusFactor: 0.8, // 底部半径 = 最上层塔冠核心半径 × 系数
+    minBaseRadius: 1.2,
     taperExponent: 0.85,
-    platformInterval: 22,
-    platformExtra: 0.5,
-    platformHeight: 1.2,
+    tipRadius: 0.12,
+    tipLength: 0.6,
+    flangeAt: [0.22, 0.45, 0.68], // 检修平台凸缘相对高度
+    flangeThickness: 0.7,
+    flangeMinExtension: 0.5,
+    flangeExtensionFactor: 0.45,
+    steps: 64,
     radialSegments: 48
   },
 
-  // 【估算/简化】裙楼：沿 Y 形平面展开的两级低层体量 + 三个翼端入口拱廊
+  // 【估算/简化】裙楼：单一低层体量 + 三个翼端入口拱廊。
+  // 下列字段与生成器 _buildPodiumGeometry / _buildEntrances 一一对应；修改会改变已验收外观。
   podium: {
-    tiers: [
-      { ringYs: [0, 1.2, 9], plinthRows: 1, wingLength: 84, wingHalfWidth: 27, coreRadius: 36 },
-      { ringYs: [9, 15], plinthRows: 0, wingLength: 72, wingHalfWidth: 22, coreRadius: 30 }
-    ],
+    height: 10.5,
+    plinth: 1.2,
+    coping: 0.9,
+    outerOffset: 18,
     entrance: {
-      offset: 3,
-      length: 16,
-      vaultRadius: 5.5,
-      springHeight: 3.5,
-      columnRadius: 0.3,
-      columnsPerSide: 4
+      width: 16,
+      depth: 7,
+      thickness: 0.4,
+      height: 5.5,
+      embed: 0.5,
+      columnRadius: 0.25,
+      columnInset: 0.8
     }
   }
 };

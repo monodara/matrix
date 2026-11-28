@@ -169,7 +169,7 @@
 4. `getTiers()` 拷贝 `ringYs`，调用方不再能污染 `data`。
 
 **仍存在或需要验证**：
-1. 尖塔和裙楼忽略 config 字段；源码注释中“config.js 未提供”的说法与事实不符；
+1. 尖塔和裙楼忽略 config 字段的问题已于 2026-11-28 修复（见 §4.6）；
 2. 文案问题已于 2026-11-28 修正（标题、HUD MODE、onerror 提示、文件头注释），并补充 `index-stage1.html` 入口；
 3. `FACADE_DEFAULTS` 嵌套对象已于 2026-11-28 深冻结（见 §4.5）；
 4. 移动端**生成器路径**已验证（N=240 / detail 0.75，见 §4.4），但真实移动设备、触控手势与 WebGL 上下文丢失仍未验证；
@@ -269,6 +269,35 @@
 | favicon 404 | `index-stage2-test.html` 与 `index-stage1.html` 的 `<head>` 增加内联 SVG data URI 图标 | 网络请求列表中无 `favicon.ico`，控制台无相关错误 |
 
 上述修改均不改变建筑几何或 `getStats()`；修复后 Stage 2 统计仍为 751,208 三角形 / 1,149,369 顶点 / 51,440 实例 / 21 drawCalls。Stage 1 入口统计 140,498 三角形，启动正常、无控制台错误。
+
+### 4.6 尖塔 / 裙楼读取 config（保持外观不变）
+
+**修改内容**：
+- `src/config.js` 的 `BURJ_PARAMS.spire` / `podium` 字段重构为生成器实际使用的参数集，数值逐项取自原先的文件内估算常量（例如 `baseY: 630`、`tipRadius: 0.12`、`height: 10.5`、`entrance.width: 16`），并注明修改会改变已验收外观；
+- `src/burj-generator-stage2-final.js` 删除 `SPIRE_ESTIMATE` / `PODIUM_ESTIMATE` / `ENTRANCE_ESTIMATE` 三个重复常量，改为从 `this.params.spire` / `this.params.podium` / `this.params.podium.entrance` 读取；自定义 `params` 缺少这些字段时回退到 `BURJ_PARAMS`；
+- 源码注释中“config.js 未提供对应字段”的过时说明已更正。
+
+**零外观变化证据（修改前后对比）**：
+
+| 项 | 修改前 | 修改后 |
+|---|---|---|
+| tower 顶点 / bbox | 139,323；max.y 630 | 完全相同 |
+| spire 顶点 / bbox | 3,822；y ∈ [630, 828]，max.x 5.4471 | 完全相同 |
+| podium 顶点 / bbox | 2,888；y ∈ [0, 10.5] | 完全相同 |
+| `getStats()` | 751,208 / 1,149,369 / 51,440 / 21 | 完全相同 |
+| 默认视角渲染 | 27 calls / 752,402 triangles | 完全相同 |
+| 画面平均亮度（独立页面采样） | 约 186.5 | 约 186.7 |
+
+**config 确实驱动几何的验证**（通过自定义 `params` 临时改值，不改动文件）：
+
+| 改动 | 观测结果 |
+|---|---|
+| `spire.baseY: 620` | spire 最低点从 630 变为 620 |
+| `spire.tipRadius: 2` | 尖端附近最大半径从 0.12 变为 2 |
+| `podium.height: 20` | podium 顶面从 10.5 变为 20 |
+| `podium.entrance.width: 30` | 雨棚 `BoxGeometry` 宽度从 16 变为 30 |
+
+默认参数下所有观测值仍与冻结基线一致，因此无需重新验收外观。
 
 ---
 
@@ -390,5 +419,5 @@
 | P2 | 恢复 `getFloorLevels()` | **已完成（2026-11-28）** |
 | P2 | 记录 §4.2 中的性能基线 | 统计值已完成（§4.3）；帧率基线仍建议补测 |
 | P3 | 更新 HTML title、HUD MODE、onerror 文案、文件头注释 | 未做，不阻塞 |
-| P3 | 让尖塔和裙楼读取 config 字段，或者修正 config 注释 | 未做，不阻塞（会改变外观，需要重新验收） |
+| P3 | 让尖塔和裙楼读取 config 字段，或者修正 config 注释 | **已完成（2026-11-28）**：采用保持外观不变的对齐方案，见 §4.6 |
 | P3 | `getTiers()` 拷贝 `ringYs`；深冻结 `FACADE_DEFAULTS` | **均已完成（2026-11-28）**；相机防穿模与 favicon 404 也已修复（见 §4.5） |

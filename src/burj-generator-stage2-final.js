@@ -838,11 +838,10 @@ export class BurjKhalifaGenerator {
   }
 
   /*
-   * 说明（缺失信息）：
-   *  - 已提供代码中未出现 config.js 的完整内容，BURJ_PARAMS 中是否存在尖塔 / 裙楼 / 入口的尺寸字段无法确定。
-   *    因此尖塔、裙楼、入口雨棚的尺寸不读取任何未在已有代码中出现过的 params 字段，
-   *    而是使用文件末尾 SPIRE_ESTIMATE / PODIUM_ESTIMATE / ENTRANCE_ESTIMATE 中标注为【估算】的常量，
-   *    并尽量由已知参数（p.totalHeight、p.crown、p.base 等）推导。
+   * 说明（2026-11-28 更新）：
+   *  - 尖塔、裙楼、入口雨棚的尺寸现从 BURJ_PARAMS（config.js）的 spire / podium /
+   *    podium.entrance 字段读取；这些字段的默认值与原先的文件内估算常量完全一致，
+   *    因此几何与已验收基线相同。若传入自定义 params 且缺少这些字段，回退到 BURJ_PARAMS。
    *  - 已有代码未给出 sampleFacade / getFacadeInfo / getFacadeMeshes / setFacadeVisible / getStats 的签名约定，
    *    以下签名为本实现自行定义，并在 JSDoc 中写明。
    */
@@ -977,9 +976,8 @@ export class BurjKhalifaGenerator {
 
   _buildSpireGeometry() {
     const p = this.params;
-    const S = SPIRE_ESTIMATE;
-    let base = this.bodyTopY;
-    for (const c of p.crown) base += c.height;
+    const S = p.spire || BURJ_PARAMS.spire;
+    const base = S.baseY;
     const H = p.totalHeight - base;
     if (H <= 1) {
       console.warn(`[BurjKhalifaGenerator] 尖塔可用高度不足：${H} m`);
@@ -1028,7 +1026,7 @@ export class BurjKhalifaGenerator {
 
   _buildPodiumGeometry() {
     const p = this.params;
-    const E = PODIUM_ESTIMATE;
+    const E = p.podium || BURJ_PARAMS.podium;
     const N = this.profile.N;
     const acc = new MeshAccumulator(3);
 
@@ -1114,7 +1112,8 @@ export class BurjKhalifaGenerator {
     group.name = 'entrances';
     const ring = this._podiumRing;
     if (!ring) return group;
-    const E = ENTRANCE_ESTIMATE;
+    const p = this.params;
+    const E = (p.podium || BURJ_PARAMS.podium).entrance;
     const m = this.materials;
     const N = this.profile.N;
 
@@ -2009,38 +2008,9 @@ export class BurjKhalifaGenerator {
 }
 
 /* ------------------------------------------------------------------ */
-/* 【估算】尺寸常量（config.js 未提供对应字段，以下均为外观近似值）       */
+/* 尖塔 / 裙楼 / 入口的尺寸常量已移至 config.js 的 BURJ_PARAMS，由生成器   */
+/* 直接读取；此处不再保留重复定义，避免两处数值不一致。                   */
 /* ------------------------------------------------------------------ */
-const SPIRE_ESTIMATE = Object.freeze({
-  baseRadiusFactor: 0.8, // 底部半径 = 最上层塔冠核心半径 × 系数
-  minBaseRadius: 1.2,
-  taperExponent: 0.85,
-  tipRadius: 0.12,
-  tipLength: 0.6,
-  flangeAt: [0.22, 0.45, 0.68], // 检修平台凸缘相对高度
-  flangeThickness: 0.7,
-  flangeMinExtension: 0.5,
-  flangeExtensionFactor: 0.45,
-  steps: 64,
-  radialSegments: 48
-});
-
-const PODIUM_ESTIMATE = Object.freeze({
-  height: 10.5,
-  plinth: 1.2,
-  coping: 0.9,
-  outerOffset: 18
-});
-
-const ENTRANCE_ESTIMATE = Object.freeze({
-  width: 16,
-  depth: 7,
-  thickness: 0.4,
-  height: 5.5,
-  embed: 0.5,
-  columnRadius: 0.25,
-  columnInset: 0.8
-});
 
 /* ------------------------------------------------------------------ */
 /* 网格辅助函数                                                        */

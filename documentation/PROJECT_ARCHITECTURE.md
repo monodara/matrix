@@ -255,7 +255,7 @@ generate()
 
 ### 5.6 尖塔（`_buildSpireGeometry`，IMPLEMENTED）
 
-- **Stage 2 不读取 `BURJ_PARAMS.spire`**，改用 `SPIRE_ESTIMATE`；
+- **2026-11-28 起读取 `BURJ_PARAMS.spire`**（此前使用文件内 `SPIRE_ESTIMATE`，默认值逐项一致，几何零变化）；
 - 底部 y = 塔冠顶 = 630.0 m（而不是配置中的 628 m，因此不存在“嵌入 2 m”）；
 - 可用高度 `H = 828 − 630 = 198 m`；
 - `r0 = max(1.2, 5.8 × 0.8) = 4.64`（5.8 为最后一段塔冠的 `coreRadius[1]`）；
@@ -265,7 +265,7 @@ generate()
 
 ### 5.7 裙楼与入口（IMPLEMENTED）
 
-- **Stage 2 不读取 `BURJ_PARAMS.podium`**，改用 `PODIUM_ESTIMATE` 和 `ENTRANCE_ESTIMATE`。源码注释声称“config.js 未提供对应字段”，但实际 `config.js` 中存在 `spire` 和 `podium` 字段。这是一个**事实性不一致**：生成器作者当时没有看到 config.js。
+- **2026-11-28 起读取 `BURJ_PARAMS.podium` 与 `BURJ_PARAMS.podium.entrance`**（此前使用文件内 `PODIUM_ESTIMATE` / `ENTRANCE_ESTIMATE`，默认值逐项一致，几何零变化）。历史上源码注释称“config.js 未提供对应字段”，但 config 中实际存在；现已把 config 字段对齐为生成器真正使用的参数集并删除重复常量，消除事实性不一致。
 - 裙楼：高 10.5 m；外轮廓 = 底层塔身截面半径 + 18 m（径向偏移）。墙面分三段：石材基座 0–1.2 m（组 1 → stone）、玻璃 1.2–9.6 m（组 0 → podiumGlass）、压顶 9.6–10.5 m（组 1）。屋面从外轮廓连接到 y=10.5 处的塔身截面（组 2 → roof）。`aFloor = −2`。
 - 入口：每翼 1 个 `BoxGeometry(16, 0.4, 7)` 雨棚加 2 根 `CylinderGeometry(r=0.25, h=5.5)` 立柱，位于裙楼外轮廓的翼向处。共 3 个雨棚、6 根立柱，均为普通 `Mesh`，共享 2 个几何体。
 - 与 Stage 1 相比，裙楼从“两级体量”变为“单级”，入口从“拱廊加 InstancedMesh 立柱”变为“盒形雨棚加普通 Mesh 立柱”。外观上存在差异。
@@ -414,7 +414,7 @@ _frame()
 | R2 | Stage 2 移除了 `getFloorLevels()`，`getStats()` 返回结构不兼容 Stage 1 | **已修复（2026-11-28）**：恢复 `getFloorLevels()`，`getStats()` 补齐兼容字段 |
 | R3 | `main.js`（Stage 1）与 Stage 2 生成器组合会在初始化时失败 | **已修复（2026-11-28）**：`getStats()` 补齐 `height/setbacks` 后静态推导可初始化；`index.html` 缺失，新增 `index-stage1.html` 独立入口，未验证该交叉组合 |
 | R4 | 材质被多个网格共享，Shader 注入会产生连带影响 | 中（Stage 3 设计约束） |
-| R5 | Stage 2 尖塔和裙楼忽略 config 中的对应字段 | 低（文档与实现不一致） |
+| R5 | Stage 2 尖塔和裙楼忽略 config 中的对应字段 | **已修复（2026-11-28）**：config.spire / podium / podium.entrance 对齐为生成器实际参数，生成器直接读取；几何与统计零变化（见 STAGE2_BASELINE_REPORT §4.6） |
 | R6 | 阴影只渲染一次 | 低（Stage 3 不得依赖动态阴影） |
 | R7 | HUD 与标题仍显示 PHASE 1 | **已修复（2026-11-28）**：标题/HUD/onerror/注释改为实际阶段与文件名 |
 | R8 | 相机可穿入建筑内部；favicon.ico 404 产生控制台噪音 | **已修复（2026-11-28）**：见 §4.4 防穿模与 STAGE2_BASELINE_REPORT §4.5 |

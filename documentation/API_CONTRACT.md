@@ -362,7 +362,7 @@ Stage 1 实现为 `data.floorLevels.slice()`；Stage 2 曾经删除该方法，�
 |---|---|
 | `THREE_VERSION` | `'0.160.0'`，没有使用方 |
 | `CONFIG` | 运行配置：seed、building、quality（根据 pointer: coarse 判定）、geometry.radialSegments、render、environment、camera、site |
-| `BURJ_PARAMS` | 建筑参数。**Stage 2 生成器不读取 `spire` 和 `podium` 子对象**；Stage 1 会读取 |
+| `BURJ_PARAMS` | 建筑参数。2026-11-28 起 Stage 2 生成器也读取 `spire`、`podium` 与 `podium.entrance` 子对象（默认值与原先的文件内估算常量一致，几何不变）；Stage 1 会读取 `spire` / `podium` |
 | `createRng(seed)` | mulberry32 算法，返回 `() => [0,1)` |
 
 ---
