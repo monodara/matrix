@@ -63,17 +63,18 @@ const VERTEX_SHADER = /* glsl */ `
 
     // aDelay 只驱动漂浮相位，不影响扩散进度，保证所有粒子同步
     float phase = aDelay * 6.28318530718 + aSpin * 1.7;
+    // 只保留水平漂移；垂直方向交给持续上升，避免上下振荡造成“落下”错觉
     vec3 drift = vec3(
       sin(uTime * 0.71 + position.y * 0.031 + phase),
-      cos(uTime * 0.53 + position.x * 0.027 + phase),
+      0.0,
       sin(uTime * 0.61 + position.z * 0.041 + phase)
     ) * uDrift * activity;
 
-    // 解构后持续向上飘走；uFloatTime 只在演出期间累加，重组时归零
-    float rise = min(uFloatTime * uFloatSpeed, uFloatMax) * activity;
-    // 从建筑轴向外径向扩散，形成飘散的粒子云
+    // 持续上升，不设上限；径向扩散渐进展开，避免瞬间形成圆环
+    float rise = uFloatTime * uFloatSpeed * activity;
+    float spreadProgress = clamp(uFloatTime / 5.0, 0.0, 1.0);
     vec3 radial = normalize(vec3(position.x, 0.0, position.z) + vec3(0.0001, 0.0, 0.0001));
-    vec3 pos = position + aScatter * uSpread * ease + radial * uRadialSpread * activity + drift + vec3(0.0, rise, 0.0);
+    vec3 pos = position + aScatter * uSpread * ease + radial * uRadialSpread * spreadProgress * activity + drift + vec3(0.0, rise, 0.0);
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
 
@@ -83,7 +84,9 @@ const VERTEX_SHADER = /* glsl */ `
 
     vLocal = local;
     vCategory = aCategory;
-    vAlpha = mix(0.45, 1.0, ease) * mix(1.0, 0.65, local);
+    // 飘得越远越淡（uFloatMax 作为淡出参考距离），但保留最低可见度
+    float fade = mix(1.0, 0.25, clamp(rise / uFloatMax, 0.0, 1.0));
+    vAlpha = mix(0.45, 1.0, ease) * mix(1.0, 0.65, local) * fade;
   }
 `;
 
@@ -315,7 +318,7 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
     uSpread: { value: 300 },
     uDrift: { value: 18 },
     uFloatSpeed: { value: 28 },
-    uFloatMax: { value: 320 },
+    uFloatMax: { value: 900 },
     uFloatTime: { value: 0 },
     uRadialSpread: { value: 140 },
     uPointSize: { value: 5.0 },
