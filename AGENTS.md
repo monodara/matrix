@@ -2,7 +2,7 @@
 
 > 项目级开发需求、Agent 工作协议与验收规范 | 2026-11-28
 > 适用于 Cline、Codex、Claude Code、OpenCode 及其他 Coding Agent。
-> 当前状态：Stage 2 已经人工验收并冻结；2026-11-28 完成 Stage 2.1 热修复（`sampleSurface` 缓存冲突、`getFloorLevels`、`getStats` 兼容字段、`getTiers` 的 `ringYs` 拷贝），详见 `documentation/STAGE2_BASELINE_REPORT.md`；Stage 3 核心（表面字符流）已实现并实测，等待人工验收，详见 `documentation/STAGE3_REPORT.md`；Stage 4A 粒子基础引擎已实现并实测（`documentation/STAGE4A_REPORT.md`、`reports/STAGE4A_TEST_REPORT.md`），等待人工视觉验收；4B 空间解构与 4C Matrix 融合未批准、未实现。深化计划见 `documentation/STAGE4_INTEGRATION_PLAN.md`，原始版本保留在 git 提交 `c4e6f4c`；Stage 3 补充审计见 `documentation/STAGE3_AUDIT_REPORT.md`（A1–A4 已修复并实测）。本文是需求与工作约束，不是对当前源码的重新验收证明。
+> 当前状态：Stage 2 已经人工验收并冻结；2026-11-28 完成 Stage 2.1 热修复（`sampleSurface` 缓存冲突、`getFloorLevels`、`getStats` 兼容字段、`getTiers` 的 `ringYs` 拷贝），详见 `documentation/STAGE2_BASELINE_REPORT.md`；Stage 3 核心（表面字符流）已实现并实测，等待人工验收，详见 `documentation/STAGE3_REPORT.md`；Stage 4A 粒子基础引擎已实现并实测（`documentation/STAGE4A_REPORT.md`、`reports/STAGE4A_TEST_REPORT.md`），等待人工视觉验收；4B 空间解构与 4C Matrix 融合未批准、未实现。深化计划见 `documentation/STAGE4_INTEGRATION_PLAN.md`，原始版本保留在 git 提交 `c4e6f4c`；Stage 3 补充审计见 `documentation/STAGE3_AUDIT_REPORT.md`（A1–A4 已修复、实测并人工审查通过）。本文是需求与工作约束，不是对当前源码的重新验收证明。
 
 ## 1. 项目使命与最终效果
 
