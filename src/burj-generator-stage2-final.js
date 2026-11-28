@@ -33,11 +33,21 @@ export const SURFACE_GROUP = Object.freeze({ GLASS: 0, MECHANICAL: 1, ROOF: 2 })
 /** 幕墙构件样式编号（写入实例属性 aFacade.w，供后续着色器区分） */
 export const FACADE_STYLE = Object.freeze({ TOWER_GLASS: 0, PODIUM_GLASS: 1, MECH_LOUVRE: 2, CROWN_LOUVRE: 3 });
 
+/** 递归冻结普通对象，防止嵌套默认值被外部修改后污染所有生成器实例 */
+function deepFreeze(obj) {
+  if (!obj || typeof obj !== 'object' || Object.isFrozen(obj)) return obj;
+  for (const key of Object.keys(obj)) {
+    const value = obj[key];
+    if (value && typeof value === 'object') deepFreeze(value);
+  }
+  return Object.freeze(obj);
+}
+
 /**
  * 幕墙参数（单位：米）
  * 以下全部为根据建筑外观照片进行的【估算/近似】，不是真实幕墙工程数据。
  */
-export const FACADE_DEFAULTS = Object.freeze({
+export const FACADE_DEFAULTS = deepFreeze({
   // 【估算】塔身幕墙单元宽度（实际单元模数未公开精确值，取约 1.55 m）
   bayWidth: 1.55,
   // 【估算】塔冠格栅单元宽度（塔冠外观为密集竖向翼片）

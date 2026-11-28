@@ -171,7 +171,7 @@
 **仍存在或需要验证**：
 1. 尖塔和裙楼忽略 config 字段；源码注释中“config.js 未提供”的说法与事实不符；
 2. 文案问题已于 2026-11-28 修正（标题、HUD MODE、onerror 提示、文件头注释），并补充 `index-stage1.html` 入口；
-3. `FACADE_DEFAULTS` 嵌套对象没有冻结；
+3. `FACADE_DEFAULTS` 嵌套对象已于 2026-11-28 深冻结（见 §4.5）；
 4. 移动端**生成器路径**已验证（N=240 / detail 0.75，见 §4.4），但真实移动设备、触控手势与 WebGL 上下文丢失仍未验证；
 5. `App.dispose()` 已于 2026-11-28 验证（含连续两次调用，见 §4.4）；
 6. `sampleSurface` 首次调用会构建约 40 MB 的面积表，Stage 4 高频采样前应评估。
@@ -259,6 +259,16 @@
 1. `index-stage2-test.html` / `index-stage1.html` 增加 `window.__burjHideBootError()`；当 20 秒看门狗因初始化较慢而误报后，只要初始化最终成功就清除错误面板。此前即使建筑正常渲染，错误面板仍会遮挡画面。
 2. `src/main-stage2-test.js:37` / `src/main.js:37` 的 `nextPaint()` 增加 300 ms 兜底定时器：后台标签页或渲染循环被节流时 `requestAnimationFrame` 可能长期不触发，导致 `boot()` 永久卡在 `await nextPaint()` 并在 20 秒后误报超时。兜底不改变前台正常路径。
 3. 标题、HUD MODE、onerror 提示和文件头注释中的 `Phase 1 / src/main.js / index.html` 改为实际阶段与文件名；补充 `index-stage1.html` 作为 Stage 1 可运行入口。
+
+### 4.5 2026-11-28 代码卫生修复与实测
+
+| 项 | 修改 | 实测结果 |
+|---|---|---|
+| `FACADE_DEFAULTS` 深冻结 | `src/burj-generator-stage2-final.js` 新增 `deepFreeze()`，递归冻结根对象与 `finMajor / finMinor / crownFin / podiumFin / parapet` 等全部嵌套子对象 | `Object.isFrozen` 对根与上述子对象全部为 `true`；严格模式下赋值 `F.finMajor.width = 42` 抛出 `TypeError`，非严格模式静默失败且值不变；两个新生成器实例的 `facade.finMajor.width` 均为 0.13、`parapet.height` 均为 1.15，未被污染 |
+| 相机防穿模 | `src/main-stage2-test.js` 与 `src/main.js` 新增 `_buildCameraClearance()`（生成后按顶点构建 231 个高度桶的“高度 → 水平安全半径”表，相邻桶取最大值保守扩展）与 `_pushCameraOutOfBuilding()`（每帧在 `_constrainCamera()` 末尾调用；相机低于建筑顶部+10 m 时沿径向推出到安全半径 +6 m） | 默认相机水平半径 1378.44 m 不受影响；把相机放到 (0, 300, 0) 后推出到 49.83 m（等于该高度安全半径 43.83 + 6）；放到 (5, 2, 5) 后推出到 84 m；连续 5 次 `controls.update()` 后保持 84 m，无振荡；相机置于 y=900（建筑顶部上方）时不推出（半径 0），俯视不受限；Stage 1 入口同样生效（推出 49.83 m） |
+| favicon 404 | `index-stage2-test.html` 与 `index-stage1.html` 的 `<head>` 增加内联 SVG data URI 图标 | 网络请求列表中无 `favicon.ico`，控制台无相关错误 |
+
+上述修改均不改变建筑几何或 `getStats()`；修复后 Stage 2 统计仍为 751,208 三角形 / 1,149,369 顶点 / 51,440 实例 / 21 drawCalls。Stage 1 入口统计 140,498 三角形，启动正常、无控制台错误。
 
 ---
 
@@ -381,4 +391,4 @@
 | P2 | 记录 §4.2 中的性能基线 | 统计值已完成（§4.3）；帧率基线仍建议补测 |
 | P3 | 更新 HTML title、HUD MODE、onerror 文案、文件头注释 | 未做，不阻塞 |
 | P3 | 让尖塔和裙楼读取 config 字段，或者修正 config 注释 | 未做，不阻塞（会改变外观，需要重新验收） |
-| P3 | `getTiers()` 拷贝 `ringYs`；深冻结 `FACADE_DEFAULTS` | `ringYs` 已完成；`FACADE_DEFAULTS` 深冻结未做 |
+| P3 | `getTiers()` 拷贝 `ringYs`；深冻结 `FACADE_DEFAULTS` | **均已完成（2026-11-28）**；相机防穿模与 favicon 404 也已修复（见 §4.5） |

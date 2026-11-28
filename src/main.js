@@ -100,6 +100,7 @@ class App {
     this._initLights();
     this._initSite();
     this._initBuilding();
+    this._buildCameraClearance();
     this._initControls();
     this._initEvents();
     this._initHudStatic();
@@ -502,6 +503,61 @@ class App {
     this.controls = controls;
   }
 
+  /**
+   * 按建筑实际顶点构建“高度 → 水平安全半径”查找表，用于相机防穿模。
+   * 只读取生成器提供的几何；不修改、不释放任何建筑资源。
+   * 相邻高度桶取最大值做保守扩展，避免退台边缘出现漏判。
+   */
+  _buildCameraClearance() {
+    const step = 3.6;
+    const height = Number(this.generator?.data?.totalHeight ?? this.generator?.data?.measuredHeight ?? 828);
+    const bins = Math.max(1, Math.ceil((height + step) / step));
+    const raw = new Float32Array(bins);
+    const surfaces = this.generator?.getSurfaceGeometries?.() || [];
+
+    for (const surface of surfaces) {
+      const pos = surface?.geometry?.attributes?.position;
+      if (!pos) continue;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        if (y < 0 || y > height) continue;
+        const b = Math.min(bins - 1, Math.floor(y / step));
+        const r = Math.hypot(pos.getX(i), pos.getZ(i));
+        if (r > raw[b]) raw[b] = r;
+      }
+    }
+
+    const radii = new Float32Array(bins);
+    for (let i = 0; i < bins; i++) {
+      radii[i] = Math.max(
+        raw[i] || 0,
+        i > 0 ? raw[i - 1] : 0,
+        i < bins - 1 ? raw[i + 1] : 0
+      );
+    }
+    this._cameraClearance = { step, bins, radii, height };
+  }
+
+  /** 相机低于建筑顶部时，若进入建筑包围圆柱则沿径向推出 */
+  _pushCameraOutOfBuilding() {
+    const clearance = this._cameraClearance;
+    if (!clearance) return;
+    const p = this.camera.position;
+    if (p.y > clearance.height + 10) return; // 顶部上方可以自由俯视
+    const bin = Math.min(clearance.bins - 1, Math.max(0, Math.floor(p.y / clearance.step)));
+    const safeRadius = clearance.radii[bin] + 6; // 6 m 余量，大于相机近裁剪面
+    const horiz = Math.hypot(p.x, p.z);
+    if (horiz >= safeRadius) return;
+    if (horiz < 1e-4) {
+      p.x = safeRadius;
+      p.z = 0;
+    } else {
+      const scale = safeRadius / horiz;
+      p.x *= scale;
+      p.z *= scale;
+    }
+  }
+
   /** 限制平移范围，避免目标点/相机进入地下或远离场地 */
   _constrainCamera() {
     const target = this.controls.target;
@@ -515,6 +571,7 @@ class App {
       target.z *= s;
     }
     if (this.camera.position.y < 2) this.camera.position.y = 2;
+    this._pushCameraOutOfBuilding();
   }
 
   /* ---------------------------------------------------------------- */

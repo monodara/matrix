@@ -163,8 +163,9 @@ boot()
   - `target.y` 被限制在 `[0, buildingHeight + 50]`。`buildingHeight` 按以下顺序取值：`generator.data.totalHeight` → `generator.data.measuredHeight` → 828。在 Stage 2 中，该值为 `BURJ_PARAMS.totalHeight = 828`，因此上限为 878。
   - `target` 的水平半径被限制在 `groundSize × 0.3 = 4800` 以内。
   - `camera.position.y` 不得低于 2。
-- 相机本身没有水平范围限制，只依靠 `maxDistance = 7000`。
-- 这里只约束 `target`，没有防止相机穿入建筑内部（`minDistance = 25` 是相对 target 的距离）。
+- 相机本身没有全局水平范围限制，只依靠 `maxDistance = 7000`。
+- **防穿模（2026-11-28 新增）**：`_buildCameraClearance()` 在生成后遍历三块表面几何的顶点，按 3.6 m 高度桶构建“高度 → 最大水平半径”表（231 桶，相邻桶取最大值保守扩展）；`_pushCameraOutOfBuilding()` 每帧在 `_constrainCamera()` 末尾执行，当相机低于 `height + 10` 且水平半径小于该桶安全半径 + 6 m 时，沿径向推出。顶部上方不推出，保留自由俯视。Stage 1 与 Stage 2 两个入口均已实现并验证（见 STAGE2_BASELINE_REPORT §4.5）。
+- `minDistance = 25` 仍是相对 target 的距离；防穿模不会改变该约束。
 
 ---
 
@@ -411,8 +412,9 @@ _frame()
 |---|---|---|
 | R1 | `_surfaceCache` 字段同名冲突导致 Stage 2 的 `sampleSurface(n>0)` 抛出 TypeError | **已修复（2026-11-28）**：环缓存改名 `_ringCache`，运行时验证 `sampleSurface(10)` 正常 |
 | R2 | Stage 2 移除了 `getFloorLevels()`，`getStats()` 返回结构不兼容 Stage 1 | **已修复（2026-11-28）**：恢复 `getFloorLevels()`，`getStats()` 补齐兼容字段 |
-| R3 | `main.js`（Stage 1）与 Stage 2 生成器组合会在初始化时失败 | 中（目前未使用该组合） |
+| R3 | `main.js`（Stage 1）与 Stage 2 生成器组合会在初始化时失败 | **已修复（2026-11-28）**：`getStats()` 补齐 `height/setbacks` 后静态推导可初始化；`index.html` 缺失，新增 `index-stage1.html` 独立入口，未验证该交叉组合 |
 | R4 | 材质被多个网格共享，Shader 注入会产生连带影响 | 中（Stage 3 设计约束） |
 | R5 | Stage 2 尖塔和裙楼忽略 config 中的对应字段 | 低（文档与实现不一致） |
 | R6 | 阴影只渲染一次 | 低（Stage 3 不得依赖动态阴影） |
-| R7 | HUD 与标题仍显示 PHASE 1 | 低（文案） |
+| R7 | HUD 与标题仍显示 PHASE 1 | **已修复（2026-11-28）**：标题/HUD/onerror/注释改为实际阶段与文件名 |
+| R8 | 相机可穿入建筑内部；favicon.ico 404 产生控制台噪音 | **已修复（2026-11-28）**：见 §4.4 防穿模与 STAGE2_BASELINE_REPORT §4.5 |

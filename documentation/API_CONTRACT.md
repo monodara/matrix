@@ -71,7 +71,7 @@
 `params, seed, radialSegments, materials, facade, facadeDetail, bodyTopY (= floorCount × floorHeight), wingAngles (弧度数组), group = null, data = null, profile = null`
 
 **注意事项**：
-- `FACADE_DEFAULTS` 只做了浅冻结。`this.facade.finMajor` 等嵌套对象与 `FACADE_DEFAULTS.finMajor` 是**同一个引用**，修改 `generator.facade.finMajor.width` 会污染全局默认值。
+- `FACADE_DEFAULTS` 已做**深冻结**（2026-11-28）：根对象与 `finMajor / finMinor / crownFin / podiumFin / parapet` 等嵌套子对象全部 `Object.freeze`。`this.facade` 仍是浅拷贝，嵌套字段与默认值共享同一只读引用；严格模式下修改这些字段会抛出 `TypeError`，非严格模式静默失败，均无法污染全局默认值。需要局部覆盖时，应在构造时通过 `options.facade` 传入完整的嵌套对象（浅合并会整体替换该子对象）。
 - `BURJ_PARAMS` 中没有 `facade` 字段，因此 `params.facade` 实际总是 `undefined`。
 - 构造函数不创建任何 GPU 资源。
 
@@ -322,7 +322,7 @@ Stage 1 实现为 `data.floorLevels.slice()`；Stage 2 曾经删除该方法，�
 
 ### 3.4 `FACADE_DEFAULTS`
 
-浅冻结对象，所有数值均为估算：
+深冻结对象（根与所有嵌套子对象均不可变），所有数值均为估算：
 
 | 键 | 值 | 用途 |
 |---|---|---|
