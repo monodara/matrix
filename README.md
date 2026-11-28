@@ -74,7 +74,7 @@ g.dispose();                        // 释放生成器资源
 const app = window.__burjApp;
 app._toggleMatrix();                 // 切换 Day / Matrix
 app.matrix.setOptions({              // 运行时调整字符流
-  speed: 18, columnCount: 72, tailLength: 50, intensity: 1.7
+  speed: 20, columnCount: 112, tailLength: 180, intensity: 1.7
 });
 ```
 

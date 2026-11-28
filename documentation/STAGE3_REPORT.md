@@ -39,7 +39,7 @@
 
 | 参数 | 默认值 |
 |---|---|
-| `speed` | 18 m/s |
+| `speed` | 20 m/s |
 | `columnCount` | 112 |
 | `rowHeightMeters` | 4.8 m |
 | `tailLength` | 180 行（864 m，超过全楼高度，保证不断档） |

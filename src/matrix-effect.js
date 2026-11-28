@@ -13,7 +13,7 @@ import { createAtlas } from './matrix-atlas.js';
 
 /** 默认参数；全部可通过 setOptions() 覆盖 */
 export const MATRIX_DEFAULTS = Object.freeze({
-  speed: 18,             // 纵向流速（m/s）
+  speed: 20,             // 纵向流速（m/s）
   columnCount: 112,      // 周向列数（覆盖更均匀）
   rowHeightMeters: 4.8,  // 字符行高（约 1.3 层，兼顾可读性与柱列密度）
   tailLength: 180,       // 尾迹行数（约 864 m，超过全楼高度，保证字符不断档）
