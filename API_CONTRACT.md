@@ -4,7 +4,9 @@
 > 凡是用户问及但源码中不存在的接口，均明确标记为 **NOT_IMPLEMENTED**，不做任何猜测。
 > 对 Stage 1（`src/burj-generator.js`）的差异逐项列出。
 
-状态标记：**IMPLEMENTED / USER_VERIFIED / NEEDS_VERIFICATION / PROPOSED / DEFECT / NOT_IMPLEMENTED**
+> **2026-11-28 热修复（commit `ebdacc9`）**：D1（`sampleSurface` 缓存冲突）已修复；`getFloorLevels()` 已恢复；`getStats()` 增加 Stage 1 兼容字段；`getTiers()` 现在拷贝 `ringYs`。修复前的验收版本保存在 git 标签 `stage2-baseline`（commit `bfdb2d3`）。
+
+状态标记：**IMPLEMENTED / USER_VERIFIED / NEEDS_VERIFICATION / PROPOSED / DEFECT / NOT_IMPLEMENTED / FIXED**
 
 ---
 
@@ -17,18 +19,18 @@
 | `constructor(options)` | IMPLEMENTED / USER_VERIFIED | 是 | 是（options 更少） |
 | `generate()` | IMPLEMENTED / USER_VERIFIED | 是 | 是 |
 | `build()` | **NOT_IMPLEMENTED** | — | 否 |
-| `getStats()` | IMPLEMENTED / USER_VERIFIED（仅 triangles、vertices 字段被读取） | 是 | 是（**返回结构不同**） |
+| `getStats()` | IMPLEMENTED / USER_VERIFIED（triangles、vertices 与 Stage 1 兼容字段） | 是 | 是（**2026-11-28 起兼容**） |
 | `getSurfaceGeometries()` | IMPLEMENTED / NEEDS_VERIFICATION | 否 | 是 |
-| `getTiers()` | IMPLEMENTED / NEEDS_VERIFICATION | 否 | 是 |
+| `getTiers()` | IMPLEMENTED / USER_VERIFIED（2026-11-28，含 `ringYs` 拷贝） | 否 | 是 |
 | `getSetbackSchedule()` | IMPLEMENTED / NEEDS_VERIFICATION | 否 | 是 |
 | `getProfileAt(y)` | IMPLEMENTED / NEEDS_VERIFICATION | 否 | 是 |
-| `sampleSurface(count, seed)` | IMPLEMENTED / **DEFECT** | 否 | 是（Stage 1 中可用） |
+| `sampleSurface(count, seed)` | IMPLEMENTED / **FIXED**（2026-11-28 运行时验证） | 否 | 是 |
 | `getFacadeMeshes()` | IMPLEMENTED / NEEDS_VERIFICATION | 否 | 否（Stage 2 新增） |
-| `sampleFacade(count, options)` | IMPLEMENTED / NEEDS_VERIFICATION | 否 | 否（Stage 2 新增） |
+| `sampleFacade(count, options)` | IMPLEMENTED / USER_VERIFIED（count/styles/floors 已核对） | 否 | 否（Stage 2 新增） |
 | `setFacadeVisible(visible, part)` | IMPLEMENTED / NEEDS_VERIFICATION | 否 | 否（Stage 2 新增） |
-| `getFacadeInfo()` | IMPLEMENTED / NEEDS_VERIFICATION（未在问询列表中，但实际存在） | 否 | 否 |
-| `dispose()` | IMPLEMENTED / NEEDS_VERIFICATION（只在页面卸载或初始化失败时调用） | 条件调用 | 是（实现不同） |
-| `getFloorLevels()` | **Stage 2 中不存在（回归）** | — | 是 |
+| `getFacadeInfo()` | IMPLEMENTED / USER_VERIFIED（2026-11-28；未在问询列表中，但实际存在） | 否 | 否 |
+| `dispose()` | IMPLEMENTED / USER_VERIFIED（2026-11-28，含连续两次调用） | 条件调用 | 是（实现不同） |
+| `getFloorLevels()` | IMPLEMENTED / USER_VERIFIED（2026-11-28 恢复） | 否 | 是 |
 | 静态 `id` / `displayName` | IMPLEMENTED / USER_VERIFIED（用于注册表和日志） | 是 | 是 |
 
 ### 1.2 模块导出
@@ -82,7 +84,7 @@
 | 参数 | 无 |
 | 返回值 | `THREE.Group`，name 为 `'BurjKhalifa'`，子节点依次为 `podium, tower, spire, entrances, facade` |
 | 前置条件 | 无（内部会先调用 `dispose()`） |
-| 副作用 | 创建材质、纹理、几何；填充 `this.group`、`this.data`、`this.profile`；填充内部缓存 `_surfaceCache`（环数组）、`_facadeMeshes`、`_facadeSource`、`_facadeSampleCache` 等 |
+| 副作用 | 创建材质、纹理、几何；填充 `this.group`、`this.data`、`this.profile`；填充内部缓存 `_ringCache`（环数组）、`_facadeMeshes`、`_facadeSource`、`_facadeSampleCache` 等；`_surfaceCache`（面积表）在首次 `sampleSurface(n>0)` 时才构建 |
 | 场景挂载 | **不会**自动加入场景，由调用方执行 `scene.add()` |
 | 同步性 | 完全同步，CPU 密集 |
 | 警告 | 当 `|measuredHeight − totalHeight| > 0.01` 时输出 `console.warn` |
@@ -96,12 +98,18 @@
 
 ### 2.4 `getStats()`
 
-**状态**：IMPLEMENTED / USER_VERIFIED（`triangles` 和 `vertices` 被主程序读取并显示或记录）；其余字段 NEEDS_VERIFICATION
+**状态**：IMPLEMENTED / USER_VERIFIED（`triangles`、`vertices` 被主程序读取；全部字段于 2026-11-28 浏览器运行时核对）
 
 **返回结构（Stage 2）**：
 
 | 字段 | 类型 | 含义 | 生成前的值 |
 |---|---|---|---|
+| `id` | string | `'burj-khalifa'`（Stage 1 兼容） | `'burj-khalifa'` |
+| `height` | number | `data.measuredHeight`；未生成时 0（Stage 1 兼容） | 0 |
+| `bodyTopY` | number | `floorCount × floorHeight`（Stage 1 兼容） | 586.8… |
+| `floors` | number | `params.floorCount`（Stage 1 兼容） | 163 |
+| `setbacks` | number | `data.setbacks.length`，数量而非数组（Stage 1 兼容） | 0 |
+| `tiers` | number | `data.tiers.length`，数量而非数组（Stage 1 兼容） | 0 |
 | `generated` | boolean | `!!this.group` | false |
 | `meshes` | number | 非实例 Mesh 数 | 0 |
 | `instancedMeshes` | number | InstancedMesh 数 | 0 |
@@ -114,9 +122,9 @@
 | `textures` | number | `_textures.length` | 0 |
 | `facade` | object \| null | `data.facade.counts` 的浅拷贝 | null |
 
-**静态推导的期望值**（全部为 NEEDS_VERIFICATION）：`meshes = 13`（tower、spire、podium、3 个雨棚、6 根立柱、trim）、`instancedMeshes = 4`、`geometries = 10`、`materials = 10`、`textures = 3`、`drawCalls = 21`（tower 3 + podium 3 + spire 1 + 雨棚 3 + 立柱 6 + trim 1 + 实例网格 4）。`drawCalls` 不包含阴影通道、视锥剔除、天空和场地。
+**期望值**（2026-11-28 浏览器运行时实测，桌面 360 段）：`meshes = 13`（tower、spire、podium、3 个雨棚、6 根立柱、trim）、`instancedMeshes = 4`、`geometries = 10`、`materials = 10`、`textures = 3`、`drawCalls = 21`（tower 3 + podium 3 + spire 1 + 雨棚 3 + 立柱 6 + trim 1 + 实例网格 4）、`instances = 51,440`、`triangles = 751,208`、`vertices = 1,149,369`。`drawCalls` 不包含阴影通道、视锥剔除、天空和场地。这些统计由 seed 与 radialSegments 决定，不随设备变化；帧率才依赖设备。
 
-**与 Stage 1 不兼容**：Stage 1 返回 `{id, height, bodyTopY, floors, setbacks, tiers, triangles, vertices}`。Stage 2 中 `id / height / bodyTopY / floors / setbacks / tiers` **全部缺失**。替代数据源为 `generator.data`。
+**与 Stage 1 的兼容性（2026-11-28 修复）**：Stage 1 返回 `{id, height, bodyTopY, floors, setbacks, tiers, triangles, vertices}`。Stage 2 现已补齐 `id / height / bodyTopY / floors / setbacks / tiers`，其中 `setbacks` 与 `tiers` 是**数量**（Stage 1 语义），完整数据仍应读取 `generator.data`。`triangles` 与 `vertices` 的统计口径与 Stage 1 一致，但 Stage 2 包含全部幕墙实例，数值显著更大。
 
 ### 2.5 `getSurfaceGeometries()`
 
@@ -140,10 +148,10 @@
 
 ### 2.6 `getTiers()`
 
-**状态**：IMPLEMENTED / NEEDS_VERIFICATION
+**状态**：IMPLEMENTED / USER_VERIFIED（2026-11-28）
 
-- 返回 `data.tiers` 中每个元素的浅拷贝，`wingLengths` 做了数组拷贝；
-- **`ringYs` 未拷贝**，与 `data.tiers[i].ringYs` 是同一个数组，调用方修改会污染 `data`；
+- 返回 `data.tiers` 中每个元素的浅拷贝，`wingLengths` 与 `ringYs` 都做了数组拷贝（`ringYs` 于 2026-11-28 修复）；
+- 修改返回值不会污染 `data`；
 - 不包含 `ringFloors`（只存在于内部的 `data._tiersInternal`）；
 - 未生成时返回 `[]`。
 
@@ -173,26 +181,31 @@
 
 ### 2.9 `sampleSurface(count, seed = this.seed + 1013)`
 
-**状态**：IMPLEMENTED / **DEFECT（静态分析高置信度）**
+**状态**：IMPLEMENTED / **FIXED**（2026-11-28，commit `ebdacc9`，浏览器运行时验证）
 
 **设计意图**（继承自 Stage 1）：在 tower/spire/podium 三个表面上按面积加权确定性采样，返回 `{positions: Float32Array(3n), normals: Float32Array(3n), surfaceIds: Uint8Array(n), count: n}`。
 
-**缺陷推导**：
+**修复内容**：
+- `_buildTower()` 的截面环缓存改名为 `_ringCache`，`_buildFacade()` 同步读取新字段，不再与 `sampleSurface` 的三角形面积表 `_surfaceCache` 同名冲突；
+- `dispose()` 同时清空 `_ringCache` 与 `_surfaceCache`。
+
+**修复前缺陷推导（历史记录，保留用于追溯）**：
 1. `_buildTower()` 执行 `this._surfaceCache = tiers.map(t => t.ringYs.map(y => this._ringAt(t, y)))`，把**截面环的二维数组**写入了 `_surfaceCache`；
 2. `generate()` 结束后没有清空该字段；
 3. `_getSurfaceCache()` 的第一行是 `if (this._surfaceCache) return this._surfaceCache;`，于是直接返回了环数组；
 4. `sampleSurface` 解构 `{tri, faceNormals, cdf, sid, total, triCount}`，数组上没有这些属性，全部为 `undefined`；
 5. 当 `n > 0` 时：`target = NaN`，`hi = NaN`，二分循环不执行，`lo = 0`，随后读取 `tri[0]` → 抛出 **`TypeError: Cannot read properties of undefined (reading '0')`**。
 
-**实际行为表**：
+**实际行为表（2026-11-28 修复后实测）**：
 
 | 调用 | 结果 |
 |---|---|
 | 未生成时调用 | 抛出 `Error('…请先调用 generate()')`（符合设计） |
-| 生成后 `sampleSurface(0)` | 返回长度为 0 的数组，不报错 |
-| 生成后 `sampleSurface(n>0)` | **抛出 TypeError** |
+| 生成后 `sampleSurface(0)` | 返回 `count: 0`，不报错 |
+| 生成后 `sampleSurface(10)` | 返回 `count: 10`，positions 全部有限，surfaceIds 落在 0/1/2；同一 seed 两次调用结果一致 |
+| `dispose()` 后调用 | 抛出"请先调用 generate()" |
 
-**结论**：Stage 2 中该接口**不可用**。Stage 3 不得依赖它。修复方案（PROPOSED，本次不实施）：把 `_buildTower` 中的环缓存重命名为独立字段（例如 `_ringCache`），并让 `_buildFacade` 读取新字段。
+**成本**：首次 `n>0` 调用会遍历 tower/spire/podium 全部三角形（约 751k）构建面积表，约 40 MB typed array，缓存到 `dispose()`。这是继承自 Stage 1 的实现；Stage 4 若高频采样，建议改为分块或预生成。
 
 ### 2.10 `getFacadeMeshes()`
 
@@ -207,7 +220,7 @@
 
 ### 2.11 `sampleFacade(count, options = {})`
 
-**状态**：IMPLEMENTED / NEEDS_VERIFICATION
+**状态**：IMPLEMENTED / USER_VERIFIED（2026-11-28：count、styles、floors 已核对）
 
 | 参数 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
@@ -252,27 +265,31 @@
 
 ### 2.13 `getFacadeInfo()`
 
-**状态**：IMPLEMENTED / NEEDS_VERIFICATION（不在问询列表中，但实际存在）
+**状态**：IMPLEMENTED / USER_VERIFIED（2026-11-28；不在问询列表中，但实际存在）
 
 返回 `data.facade` 的 JSON 深拷贝；未生成时返回 `null`。结构见 DATA CONTRACT §4.6。
 
 ### 2.14 `dispose()`
 
-**状态**：IMPLEMENTED / NEEDS_VERIFICATION
+**状态**：IMPLEMENTED / USER_VERIFIED（2026-11-28，含连续两次调用与重复 `generate`）
 
 | 项 | 内容 |
 |---|---|
 | 释放对象 | 幕墙 InstancedMesh（`mesh.dispose()`）、`_geometries` 中的全部几何、`_ownedMaterialKeys` 中的材质、`_textures` |
 | 不释放 | 外部传入的材质；场景本身 |
-| 结束状态 | `group / data / 各类缓存 = null`；`materials = _externalMaterials`；`profile` **保留** |
+| 结束状态 | `group / data / 各类缓存（含 _ringCache、_surfaceCache）= null`；`materials = _externalMaterials`；`profile` **保留** |
 | 幂等性 | 可以重复调用（第二次调用时各集合已为空） |
 | 调用方责任 | 调用后不得再使用通过 getter 获得的几何或网格引用 |
 
 ### 2.15 `getFloorLevels()`
 
-**状态**：**Stage 2 中不存在（回归）**
+**状态**：IMPLEMENTED / USER_VERIFIED（2026-11-28 恢复，commit `ebdacc9`）
 
-Stage 1 实现为 `data.floorLevels.slice()`。Stage 2 删除了该方法，但 `data.floorLevels` 字段仍然存在。替代方案：直接读取 `generator.data.floorLevels`（实时引用，不得修改）。
+Stage 1 实现为 `data.floorLevels.slice()`；Stage 2 曾经删除该方法，现已恢复同样语义：
+
+- 生成后返回 `Float32Array(164)` 的拷贝，`floorLevels[f] = f × 3.6`；
+- 未生成时返回空的 `Float32Array(0)`；
+- 修改返回值不会影响 `generator.data.floorLevels`。
 
 ---
 
@@ -454,9 +471,9 @@ Stage 2 字段见 §2.4。App 只读取 `triangles`（MODEL TRIS、日志）和 
 |---|---|---|---|
 | constructor options | params, seed, radialSegments, materials | 增加 facade、facadeDetail | 向后兼容 |
 | 外部材质语义 | 提供后生成器不补全、不释放；缺失键会导致运行时崩溃 | 合并补全，只释放补全的部分 | 行为变化 |
-| `getStats()` | id/height/bodyTopY/floors/setbacks/tiers/triangles/vertices | generated/meshes/…/facade | **不兼容** |
-| `getFloorLevels()` | 有 | **无** | **回归** |
-| `sampleSurface()` | 可用 | **DEFECT** | **回归** |
+| `getStats()` | id/height/bodyTopY/floors/setbacks/tiers/triangles/vertices | generated/meshes/…/facade + Stage 1 兼容字段 | 兼容（2026-11-28 补齐） |
+| `getFloorLevels()` | 有 | 有（2026-11-28 恢复） | 兼容 |
+| `sampleSurface()` | 可用 | **FIXED**（2026-11-28） | 兼容 |
 | 塔身 UV v | `y / totalHeight` | `y / floorHeight` | 语义变化 |
 | 塔身顶点 | 每个 tier 内共享环顶点 | 每个环带独立顶点 | 拓扑变化 |
 | 塔冠墙面材质组 | GLASS | MECHANICAL | 变化 |

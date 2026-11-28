@@ -5,6 +5,8 @@
 > 审计依据：本次提供的 7 个源文件全文
 > Three.js 版本：0.160.0（由 importmap 固定）
 
+> **2026-11-28 热修复（commit `ebdacc9`）**：`sampleSurface` 缓存冲突（R1）已修复，`getFloorLevels()` 已恢复，`getStats()` 补齐 Stage 1 兼容字段，`getTiers()` 拷贝 `ringYs`。修复前的验收版本保存在 git 标签 `stage2-baseline`（commit `bfdb2d3`）。下文相关风险条目标注为已修复。
+
 ---
 
 ## 0. 状态标记说明
@@ -18,7 +20,7 @@
 | **DEFECT** | 通过静态分析确认的缺陷（附推导过程） |
 | **NOT_IMPLEMENTED** | 被询问的接口或能力在源代码中不存在 |
 
-**USER_VERIFIED 的范围限定**：用户验收说明“页面能启动、建筑能生成、渲染结果被接受”。`main-stage2-test.js` 实际调用的生成器接口只有 `constructor`、`generate()`、`getStats()`、`data` 字段读取，以及在页面真正卸载时才会触发的 `dispose()`。因此，除这些路径外的生成器接口均**不能**被视为已经验证。
+**USER_VERIFIED 的范围限定**：用户验收说明“页面能启动、建筑能生成、渲染结果被接受”。`main-stage2-test.js` 实际调用的生成器接口只有 `constructor`、`generate()`、`getStats()`、`data` 字段读取，以及在页面真正卸载时才会触发的 `dispose()`。因此，除这些路径外的生成器接口均**不能**被视为已经验证。2026-11-28 热修复时另行在浏览器中验证了 `sampleSurface`、`getFloorLevels`、`getStats`、`getTiers`、`sampleFacade`、`getFacadeInfo`、`dispose` 与重复 `generate`。
 
 ---
 
@@ -29,7 +31,7 @@
 | `index-stage2-test.html` | Stage 2 | 页面入口：CSS、HUD DOM、importmap、WebGL2 预检、启动错误捕获、加载 `src/main-stage2-test.js` | IMPLEMENTED / USER_VERIFIED |
 | `src/config.js` | 共用 | `THREE_VERSION`、`CONFIG`、`BURJ_PARAMS`、`createRng` | IMPLEMENTED |
 | `src/main-stage2-test.js` | Stage 2 | 应用主程序 `App`、启动函数 `boot()` | IMPLEMENTED / USER_VERIFIED |
-| `src/burj-generator-stage2-final.js` | Stage 2 | 建筑生成器（主体、裙楼、尖塔、入口、幕墙） | IMPLEMENTED / USER_VERIFIED（仅 generate/getStats 路径） |
+| `src/burj-generator-stage2-final.js` | Stage 2 | 建筑生成器（主体、裙楼、尖塔、入口、幕墙） | IMPLEMENTED / USER_VERIFIED（仅 generate/getStats 路径；2026-11-28 扩展验证见报告） |
 | `src/main.js` | Stage 1 | 第一阶段主程序，导入 `./burj-generator.js` | IMPLEMENTED（本次审计未重新验证） |
 | `src/burj-generator.js` | Stage 1 | 第一阶段生成器 | IMPLEMENTED（本次审计未重新验证） |
 | `index.html` | Stage 1 | `main.js` 注释中引用的入口页面 | **本次未提供，无法审计** |
@@ -191,13 +193,13 @@ generate()
  3. profile = new YPlanProfile(N, wingAngles, 9)
  4. setbacks = _computeSetbackSchedule()
  5. tiers    = _computeTiers(setbacks)
- 6. _buildTower(towerAcc, tiers, rng)    // 写入 this._surfaceCache（环数组）、_floorNoise、_baseWingLengths
+ 6. _buildTower(towerAcc, tiers, rng)    // 写入 this._ringCache（环数组）、_floorNoise、_baseWingLengths
  7. towerGeometry = towerAcc.build()
  8. spireGeometry = _buildSpireGeometry()
  9. podiumGeometry = _buildPodiumGeometry()   // 依赖 _baseWingLengths；写入 _podiumRing
 10. tower / spire / podium Mesh
 11. entrances = _buildEntrances()        // 依赖 _podiumRing
-12. facade = _buildFacade(tiers)         // 依赖 _surfaceCache 中的环、_floorNoise、_podiumRing
+12. facade = _buildFacade(tiers)         // 依赖 _ringCache 中的环、_floorNoise、_podiumRing
 13. group.add(podium, tower, spire, entrances, facade.group)
 14. measuredHeight = spireGeometry.boundingBox.max.y；偏差 > 0.01 时警告
 15. this.data = {...}
@@ -233,7 +235,7 @@ generate()
 **分段**（`_computeTiers`）：
 - body tier：在相邻退台楼层之间生成，按静态推导共 28 段（27 次退台加顶段 157→163）；
 - crown tier：3 段，高度分别为 16 / 14 / 13.2 m，每段 `n = round(h/3.6) = 4` 个环带，塔冠顶部 y = 586.8 + 43.2 = 630.0 m；
-- 合计 31 个 tier（静态推导，**NEEDS_VERIFICATION**：可在控制台用 `data.tiers.length` 确认）；
+- 合计 31 个 tier（2026-11-28 运行时确认 `data.tiers.length === 31`：body 28、crown 3）；
 - body tier 的截面在任意 y 处使用连续的 `_bodyTaper(y)`；crown tier 在 `halfWidth0/1`、`core0/1` 之间线性插值。
 
 ### 5.5 塔身几何（`_buildTower`，IMPLEMENTED）
@@ -248,7 +250,7 @@ generate()
 3. **顶盖**：中心点加扇形三角化，ROOF 组，`aFloor = −1`。
 4. 三角形绕序由 `addOrientedTriangle` 根据顶点 a 的法线自动确定。
 
-**规模推算**（静态推导，NEEDS_VERIFICATION）：环带数 = 163 + 12 = 175，N=360 时外墙为 126,350 个顶点、126,000 个三角形，另加平台（最多 30 个交界 × N 个四边形，实际只在半径变化处生成）和顶盖 N 个三角形。
+**规模推算**（静态推导，NEEDS_VERIFICATION）：环带数 = 163 + 12 = 175，N=360 时外墙为 126,350 个顶点、126,000 个三角形，另加平台（最多 30 个交界 × N 个四边形，实际只在半径变化处生成）和顶盖 N 个三角形。2026-11-28 运行时 `getStats()` 总计数为 751,208 三角形 / 1,149,369 顶点（包含全部幕墙实例）。
 
 ### 5.6 尖塔（`_buildSpireGeometry`，IMPLEMENTED）
 
@@ -397,7 +399,7 @@ _frame()
 4. 只释放 `_ownedMaterialKeys` 中的材质；
 5. 释放 `_textures`（3 张）；
 6. 将 `materials` 恢复为外部材质对象（无外部材质时为 null）；
-7. 清空所有缓存字段（`profile` 除外，该字段保留）。
+7. 清空所有缓存字段（`_ringCache`、`_surfaceCache`、`_facadeSource` 等；`profile` 除外，该字段保留）。
 
 `generate()` 开头会调用 `dispose()`，因此重复调用 `generate()` 的设计是安全的（NEEDS_VERIFICATION：主程序从未调用两次）。
 
@@ -407,8 +409,8 @@ _frame()
 
 | 编号 | 风险 | 等级 |
 |---|---|---|
-| R1 | `_surfaceCache` 字段同名冲突导致 Stage 2 的 `sampleSurface(n>0)` 抛出 TypeError | **高（DEFECT）** |
-| R2 | Stage 2 移除了 `getFloorLevels()`，`getStats()` 返回结构不兼容 Stage 1 | 中 |
+| R1 | `_surfaceCache` 字段同名冲突导致 Stage 2 的 `sampleSurface(n>0)` 抛出 TypeError | **已修复（2026-11-28）**：环缓存改名 `_ringCache`，运行时验证 `sampleSurface(10)` 正常 |
+| R2 | Stage 2 移除了 `getFloorLevels()`，`getStats()` 返回结构不兼容 Stage 1 | **已修复（2026-11-28）**：恢复 `getFloorLevels()`，`getStats()` 补齐兼容字段 |
 | R3 | `main.js`（Stage 1）与 Stage 2 生成器组合会在初始化时失败 | 中（目前未使用该组合） |
 | R4 | 材质被多个网格共享，Shader 注入会产生连带影响 | 中（Stage 3 设计约束） |
 | R5 | Stage 2 尖塔和裙楼忽略 config 中的对应字段 | 低（文档与实现不一致） |

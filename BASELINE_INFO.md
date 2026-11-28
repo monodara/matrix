@@ -9,6 +9,13 @@ Stage 2 Accepted Baseline
 建筑生成器：src/burj-generator-stage2-final.js
 配置：src/config.js
 
+热修复：2026-11-28（commit ebdacc9）
+- 修复 sampleSurface 缓存冲突（D1），sampleSurface(n>0) 恢复可用
+- 恢复 getFloorLevels()
+- getStats() 补齐 Stage 1 兼容字段
+- getTiers() 拷贝 ringYs
+修复前的验收版本：git 标签 stage2-baseline（commit bfdb2d3）
+
 原始第一阶段文件也已保留，用于回滚和兼容性对照。
 
 规则：
