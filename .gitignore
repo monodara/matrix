@@ -1,0 +1,56 @@
+# ---- OS / 文件管理器 ----
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# ---- 编辑器 / IDE ----
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+
+# ---- Node / 前端工具 ----
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+.npm/
+
+# ---- Python（test/ 下的脚本） ----
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---- 本地运行与测试产物 ----
+logs/
+*.log
+tmp/
+temp/
+.cache/
+coverage/
+
+# ---- 环境变量 / 密钥（禁止提交） ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- 打包产物 ----
+dist/
+build/
+*.zip

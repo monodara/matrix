@@ -1,0 +1,332 @@
+# Stage 2 基线审计与验收报告
+
+> 审计方式：对全部源代码做静态审读，没有执行任何代码，也没有修改任何文件。
+> 用户验收范围：通过 `index-stage2-test.html` 在本地浏览器运行，整体可见行为被接受。
+> 本报告严格区分“用户已验收的整体行为”与“没有被执行或测试过的内部接口”。
+
+---
+
+## 1. 结论摘要
+
+| 项目 | 结论 |
+|---|---|
+| Stage 2 运行入口 | `index-stage2-test.html` → `src/main-stage2-test.js` → `src/burj-generator-stage2-final.js` |
+| 整体运行与视觉 | **USER_VERIFIED** |
+| 主程序实际使用的生成器接口 | `constructor`、`generate`、`getStats`（triangles/vertices）、`data.totalHeight/measuredHeight/setbacks`、静态 `id/displayName` —— 通过运行间接验证 |
+| 其余公共接口 | **NEEDS_VERIFICATION**（主程序从未调用） |
+| 已确认缺陷 | `sampleSurface(n>0)` 必然抛出 TypeError（**DEFECT**） |
+| 接口回归 | `getFloorLevels()` 被删除；`getStats()` 结构变化 |
+| 组合兼容性 | `main.js` 与 Stage 2 生成器的组合**不兼容**；`main-stage2-test.js` 与两个生成器均兼容（静态推导） |
+| 可以作为 Stage 3 基线 | **可以**，前提是 Stage 3 不依赖 `sampleSurface`，并遵守材质共享约束 |
+
+---
+
+## 2. 验收范围界定
+
+### 2.1 USER_VERIFIED（用户实际运行确认）
+
+1. 页面在本地 HTTP 环境中加载，CDN 中的 three@0.160.0 可以访问；
+2. WebGL2 预检通过，`App.init()` 全流程没有抛出致命错误；
+3. 建筑（主体、退台、塔冠、尖塔、裙楼、入口、幕墙）生成并完成渲染，视觉效果被接受；
+4. 天空、PMREM 环境反射、阴影、场地正常显示；
+5. OrbitControls 交互可用；
+6. HUD 正常显示（MODE 文案仍为 PHASE 1）；
+7. loader 在首帧后隐藏。
+
+### 2.2 未被验收覆盖的部分（NEEDS_VERIFICATION）
+
+| 项 | 原因 |
+|---|---|
+| `getSurfaceGeometries / getTiers / getSetbackSchedule / getProfileAt` | 主程序没有调用 |
+| `sampleFacade / getFacadeMeshes / setFacadeVisible / getFacadeInfo` | 主程序没有调用 |
+| `generator.dispose()` / `App.dispose()` | 只在页面真正卸载或初始化失败时执行 |
+| 重复调用 `generate()` | 主程序从未执行 |
+| 外部材质注入 | 主程序没有传入 `materials` |
+| 移动端（coarse pointer，N=240，facadeDetail=0.75） | 用户没有报告移动端测试 |
+| WebGL 上下文丢失 | 没有触发 |
+| 性能数值（FPS、显存） | 用户没有提供基线数据 |
+| 实例数量、三角形数量的具体值 | 用户没有提供 |
+
+### 2.3 DEFECT（静态分析确认）
+
+| 编号 | 内容 | 推导 |
+|---|---|---|
+| D1 | `sampleSurface(n>0)` 抛出 TypeError | `_buildTower` 把环数组写入 `_surfaceCache`，`_getSurfaceCache` 直接返回该数组，解构得到 undefined，访问 `tri[0]` 时抛错。详见 API_CONTRACT §2.9 |
+
+---
+
+## 3. 第一阶段与第二阶段兼容性审计
+
+### 3.1 入口组合矩阵
+
+| 入口 | 生成器 | 结果 | 依据 |
+|---|---|---|---|
+| main.js | burj-generator.js | Stage 1 基线，预期可用 | 本次未重新验证；`index.html` 未提供 |
+| main-stage2-test.js | burj-generator-stage2-final.js | **USER_VERIFIED** | 用户验收 |
+| main.js | burj-generator-stage2-final.js | **初始化失败**（静态推导） | `_initHudStatic` 执行 `s.height.toFixed(1)`，Stage 2 的 `getStats()` 没有 `height` 字段，抛出 TypeError，被 boot 捕获后显示错误面板。即使绕过这一步，`_constrainCamera` 中 `undefined + 50 = NaN` 也会让 `target.y` 变为 NaN，导致相机失效 |
+| main-stage2-test.js | burj-generator.js | 预期可用（静态推导） | Stage 1 的 `data` 同样包含 `totalHeight / measuredHeight / setbacks`；`getStats().triangles/vertices` 也存在 |
+
+**风险**：两个生成器文件的导出名完全相同。如果有人把 stage2-final 重命名为 `burj-generator.js` 以“替换旧版本”，`main.js` 会立即失效。
+
+### 3.2 `main.js` 与 `main-stage2-test.js` 的差异（逐项核对）
+
+| 位置 | main.js | main-stage2-test.js |
+|---|---|---|
+| 生成器 import | `./burj-generator.js` | `./burj-generator-stage2-final.js` |
+| `_constrainCamera` 高度来源 | `buildingStats.height` | `data.totalHeight ?? data.measuredHeight ?? 828` |
+| `_initHudStatic` 高度与退台数 | `s.height`、`s.setbacks` | `data.totalHeight…`、`data.setbacks.length` |
+| 文件头注释 | Stage 1 | 依赖行已更新；标题仍写“src/main.js 第一阶段入口” |
+| 其他所有代码 | 相同 | 相同 |
+
+### 3.3 HUD 统计字段兼容性
+
+| HUD | Stage 1 来源 | Stage 2 来源 | 状态 |
+|---|---|---|---|
+| HEIGHT | `getStats().height`（= measuredHeight） | `data.totalHeight`（配置值） | **已修复**（在 stage2 主程序中）；显示值理论上都是 828.0 |
+| SETBACKS | `getStats().setbacks` | `data.setbacks.length` | **已修复** |
+| MODEL TRIS | `getStats().triangles` | 同字段名，但 Stage 2 的计数包含全部幕墙实例 | 兼容；数值会大幅增加，属于预期变化 |
+| MODE | “PHASE 1 · …” | 仍为 “PHASE 1 · …” | 文案未更新 |
+
+### 3.4 摄像机高度限制
+
+- Stage 1：`maxY = getStats().height + 50 = 878`；
+- Stage 2：`maxY = data.totalHeight + 50 = 878`；
+- **已修复**（相对于 main.js + Stage 2 的组合）；USER_VERIFIED（运行时没有出现 NaN 相机）。
+- 仍存在的局限：只限制 target，不限制相机进入建筑内部（PROPOSED：后续可以考虑碰撞或最小半径约束）。
+
+### 3.5 几何体所有权
+
+| 几何 | 创建 | 持有 | 释放 | 外部暴露 |
+|---|---|---|---|---|
+| tower / spire / podium | generate | `_geometries` | generator.dispose | `data.surfaces`、`getSurfaceGeometries()` |
+| canopyGeo / columnGeo | `_buildEntrances` | `_geometries` | generator.dispose | 无 |
+| 4 个幕墙单位几何克隆 | `_createInstancedMesh` | `_geometries` | generator.dispose | `getFacadeMeshes()[k].geometry` |
+| 原始单位几何 | `_buildFacade` | 临时 | 克隆后立即 dispose | 无 |
+| trim | `_buildFacade` | `_geometries` | generator.dispose | `getFacadeMeshes().trim.geometry` |
+| sky / site 几何 | App | `disposables` | App.dispose | 无 |
+| envSky / dome | App | 临时 | PMREM 之后立即 dispose | 无 |
+
+结论：所有权清晰，没有发现遗漏释放（静态分析；运行时 NEEDS_VERIFICATION）。
+
+### 3.6 材质所有权
+
+- `_ensureMaterials()` **每次都会创建全部 10 个默认材质和 3 张纹理**，然后释放被外部覆盖的默认材质。纹理无论是否被使用都会保留，直到 dispose。在外部材质覆盖全部幕墙材质时，这会造成轻微浪费，但不会泄漏。
+- 生成器只释放 `_ownedMaterialKeys` 中的材质，不会误释放外部材质。
+- `_ownsMaterials` 字段只被赋值，从未参与逻辑判断（死字段）。
+- **共享材质**：`roof`（tower 与 podium）、`steel`（spire 与入口立柱）、`facadeGlass`（glass 与 podiumGlass）、`facadeMetal`（fins 与 trim）。任何对这些材质的修改（例如 onBeforeCompile 注入）都会同时影响所有使用者。
+
+### 3.7 纹理释放
+
+- 幕墙纹理 3 张：由 `generator.dispose()` 释放 ✔
+- 沙地 CanvasTexture：放在 `disposables` 中，由 App 释放 ✔
+- PMREM 渲染目标：`envRenderTarget.dispose()` ✔
+- 阴影贴图：`sunLight.shadow.map.dispose()` ✔
+- 状态：IMPLEMENTED / NEEDS_VERIFICATION（dispose 路径没有执行过）
+
+### 3.8 InstancedMesh 管理
+
+| 项 | 状态 |
+|---|---|
+| 实例矩阵直接写入 `instanceMatrix.array` 并设置 `needsUpdate` | IMPLEMENTED |
+| `instanceColor` 手动赋值 | IMPLEMENTED（r160 会根据 `instanceColor !== null` 启用实例颜色） |
+| 包围体：r160 存在 `computeBoundingBox/Sphere`，实际执行计算分支 | IMPLEMENTED；视锥剔除正确性 USER_VERIFIED（没有出现幕墙错误消失） |
+| `frustumCulled = false` 兜底分支 | 在 r160 中不会执行 |
+| 释放：`mesh.dispose()` 释放实例缓冲；几何通过 `_geometries` 释放 | IMPLEMENTED / NEEDS_VERIFICATION |
+| 幕墙实例 `castShadow = false`，阴影由 tower 网格承担 | IMPLEMENTED |
+| 翼片非正交矩阵（Y 含内倾，与 Z 不严格正交）下的法线变换存在微小误差 | 视觉影响可以忽略（静态分析） |
+
+### 3.9 缓存生命周期
+
+| 缓存 | 写入 | 清除 | 问题 |
+|---|---|---|---|
+| `_surfaceCache` | `_buildTower`（环数组） | dispose | **与 `_getSurfaceCache` 的三角形缓存同名冲突（D1）**；生成后一直驻留，按 N=360 估算约 1–2 MB |
+| `_facadeSource` | `_buildFacade` | dispose | 直接引用 GPU 缓冲对应的 Float32Array |
+| `_facadeSampleCache` | `sampleFacade` 按需写入 | dispose | 键随不同 styles 组合增长，规模很小 |
+| `_floorNoise / _podiumRing / _baseWingLengths` | 构建过程 | dispose | 用于构建阶段之间的数据传递 |
+| `_facadeRng` | `_buildFacade` | dispose | 构建结束后不再使用 |
+| `profile` | generate | **不清除** | 无害；`getProfileAt` 通过 `data` 是否为 null 进行保护 |
+
+### 3.10 循环依赖
+
+没有循环依赖（见 PROJECT_ARCHITECTURE §2.3）。Stage 3 新模块只要不被生成器反向导入，就不会形成循环。
+
+### 3.11 已修复问题与仍需验证问题
+
+**已修复（相对于“main.js + Stage 2 生成器”的组合）**：
+1. HUD 高度和退台数不再依赖 `getStats().height/setbacks`（USER_VERIFIED）；
+2. 相机高度限制不再产生 NaN（USER_VERIFIED）；
+3. Stage 2 生成器恢复了 Stage 1 的 `getSurfaceGeometries / getTiers / getSetbackSchedule / getProfileAt / sampleSurface` 和 `BUILDING_GENERATORS` 注册表（IMPLEMENTED；其中 sampleSurface 存在缺陷）；
+4. InstancedMesh 包围体计算，避免整体被错误剔除（IMPLEMENTED / USER_VERIFIED）；
+5. 外部材质部分覆盖时由生成器补全缺失键（IMPLEMENTED / NEEDS_VERIFICATION）。
+
+**仍存在或需要验证**：
+1. D1：`sampleSurface` 缺陷（需要在 Stage 2.1 修复）；
+2. `getFloorLevels()` 回归；
+3. `getStats()` 字段与 Stage 1 不兼容（只影响旧的调用方）；
+4. 尖塔和裙楼忽略 config 字段；源码注释中“config.js 未提供”的说法与事实不符；
+5. 文案：title、HUD MODE、onerror 提示、文件头注释；
+6. `getTiers()` 返回的 `ringYs` 与 data 共享引用；
+7. `FACADE_DEFAULTS` 嵌套对象没有冻结；
+8. dispose、重复生成、移动端、上下文丢失均未验证。
+
+---
+
+## 4. 基线数据（预期值与待记录值）
+
+### 4.1 静态推导的预期值（NEEDS_VERIFICATION）
+
+| 项 | 预期 | 校验方式（浏览器控制台） |
+|---|---|---|
+| `data.totalHeight` | 828 | `__burjApp.generator.data.totalHeight` |
+| `data.measuredHeight` | 828（误差 ≤ 0.01，否则会有 console.warn） | 同上 |
+| `data.bodyTopY` | ≈ 586.8 | 同上 |
+| `data.floorLevels.length` | 164 | 同上 |
+| `data.setbacks.length` | 27；每翼 9 次 | 统计 `wing` 字段 |
+| `data.setbacks[0].floor / [26].floor` | 20 / 157 | 同上 |
+| `data.tiers.length` | 31（body 28、crown 3） | 统计 `kind` 字段 |
+| 最后一个 tier 的 `y1` | 630.0 | 同上 |
+| `data.radialSegments` | 360（桌面）/ 240（触屏） | 同上 |
+| `data.surfaces.map(s => s.name)` | ['tower', 'spire', 'podium'] | 同上 |
+| `getStats().instancedMeshes` | 4 | 同上 |
+| `getStats().meshes` | 13 | 同上 |
+| `getStats().geometries / materials / textures` | 10 / 10 / 3 | 同上 |
+| `getStats().drawCalls`（估算值） | 21 | 同上 |
+| HUD HEIGHT / SETBACKS | 828.0 m / 27 | 目视 |
+
+### 4.2 必须由用户记录的基线（NEEDS_VERIFICATION）
+
+| 项 | 记录方法 |
+|---|---|
+| 生成耗时 | 控制台 `[App] … 用时 X ms` |
+| MODEL TRIS / vertices | 控制台日志或 HUD |
+| `facade.counts`（glass / podiumGlass / louvres / fins / trimTriangles） | `__burjApp.generator.getStats().facade` |
+| `totalInstances` | `getFacadeInfo().totalInstances` |
+| DRAWN TRIS（初始视角） | HUD |
+| FPS（初始视角、贴近塔身、远景） | HUD，每个视角观察 10 s |
+| `renderer.info.programs.length` | `__burjApp.renderer.info.programs.length` |
+| `renderer.info.memory` | `__burjApp.renderer.info.memory` |
+| 设备信息 | GPU、浏览器、分辨率、devicePixelRatio |
+
+建议把这些数据保存为 `STAGE2_METRICS.md`（PROPOSED），作为 Stage 3 的性能对比基线。
+
+---
+
+## 5. 统一检查标准（适用于 Stage 3 及之后各阶段）
+
+每个阶段交付时都必须逐项完成以下检查，并在报告中标明每项的状态（PASS / FAIL / NOT_RUN）。**NOT_RUN 不得写成 PASS。**
+
+### 5.1 语法检查
+
+| 检查 | 方法 | 通过标准 |
+|---|---|---|
+| JS 语法 | `node --check src/<file>.js`（只解析，不解析 import） | 无语法错误 |
+| HTML 结构 | 浏览器打开后 DevTools 无解析警告 | 无错误 |
+| GLSL 编译 | 浏览器控制台没有 `THREE.WebGLProgram: Shader Error` | 无编译或链接错误 |
+| 文件头注释 | 文件名、阶段号与实际一致 | 一致 |
+
+### 5.2 模块导入
+
+| 检查 | 方法 | 通过标准 |
+|---|---|---|
+| 浏览器动态导入 | 控制台执行 `await import('./src/<module>.js')` | 导出对象包含合同中的全部名称 |
+| three 版本 | 所有 three 和 addons 都经由 importmap 指向 0.160.0 | 没有第二个 three 实例（控制台不出现 “Multiple instances of Three.js” 警告） |
+| 循环依赖 | 检查 import 图 | 无环 |
+| 入口指向 | HTML 中的 `<script type="module">` 路径 | 指向本阶段的入口文件 |
+
+### 5.3 API 检查
+
+在控制台中针对 `__burjApp.generator` 执行，期望结果来自本报告的静态推导：
+
+| 检查 | 期望 |
+|---|---|
+| `typeof g.build` | `'undefined'`（NOT_IMPLEMENTED） |
+| `typeof g.getFloorLevels` | `'undefined'`（Stage 2 回归） |
+| `g.getSurfaceGeometries().length` | 3 |
+| `g.getTiers().length` | 31 |
+| `g.getSetbackSchedule().length` | 27 |
+| `g.getProfileAt(300)` | 对象，`kind === 'body'`，`radii.length === N` |
+| `g.getProfileAt(700)` | `null`（尖塔区间） |
+| `g.sampleSurface(0).count` | 0 |
+| `g.sampleSurface(10)` | **预期抛出 TypeError（D1）**；修复后应返回 count 为 10 的结果 |
+| `g.sampleFacade(1000)` | `count === 1000`，所有 styles ∈ {0,1,2,3} |
+| `g.sampleFacade(100, {styles: [1]})` | 所有 floors === −2 |
+| `Object.keys(g.getFacadeMeshes())` | 预期为 ['glass', 'podiumGlass', 'louvres', 'fins', 'trim'] |
+| `g.setFacadeVisible(false)` / `(true)` | 返回 true，幕墙隐藏后恢复 |
+| `g.setFacadeVisible(false, 'nope')` | false |
+| `g.getFacadeInfo().totalInstances` | 等于四类实例数之和 |
+
+### 5.4 数据结构检查
+
+- `data` 中每个字段的类型与 API_CONTRACT §4 一致；
+- `tiers` 的 `y0/y1` 首尾相接，单调递增；
+- `setbacks` 的 floor 严格递增，`lengthAfter` 单调不增，最终等于 11.5；
+- `floorLevels[f] === f × 3.6`（Float32 精度内）；
+- 所有 `aFacade.w` ∈ {0,1,2,3}，`aFacade.x` 为整数、−1 或 −2；
+- 不同 getter 返回的拷贝互相独立（修改 `getTiers()[0].wingLengths` 不影响 `data`）。
+
+### 5.5 建筑生成
+
+- 生成过程没有 `console.warn('[BurjKhalifaGenerator] 高度偏差…')`；
+- 相同 seed 两次生成的 `getStats()` 完全一致（确定性）；
+- 生成耗时与基线相比没有超过 +20%（若 Stage 3 不修改生成器，应基本不变）。
+
+### 5.6 几何体统计
+
+- `getStats()` 各项与基线一致（Stage 3 不得改变生成器统计，除非明确说明）；
+- 新增模块的统计单独报告，不混入 `getStats()`；
+- `renderer.info.render.calls / triangles` 的变化量在报告中逐项说明。
+
+### 5.7 资源释放
+
+| 检查 | 方法 | 通过标准 |
+|---|---|---|
+| 生成器重建 | 控制台：记录 `renderer.info.memory` → `g.dispose()` → `g.generate()` → 加入场景 → 再次记录 | geometries 和 textures 数量回到相同值 |
+| 新模块释放 | `module.dispose()` 前后对比 `renderer.info.memory` 和 `programs.length` | 新增资源全部归零；**原有资源数量不减少**（防止误释放生成器资源） |
+| 应用整体释放 | 控制台执行 `__burjApp.dispose()` | 无异常；canvas 被移除；再次调用不报错 |
+| 重复 dispose | 连续调用两次 | 无异常 |
+
+### 5.8 浏览器实际运行
+
+- 通过本地 HTTP（如 `python -m http.server 8080`）访问；
+- 至少测试 Chrome/Edge 最新版；有条件时补充 Firefox、Safari；
+- 控制台没有错误；警告逐条记录；
+- 窗口缩放、横竖屏切换后渲染正常；
+- 运行 5 分钟以上没有明显的帧率下降或内存持续增长（使用 DevTools Performance Monitor 观察）。
+
+### 5.9 视觉验收
+
+| 视角 | 检查内容 |
+|---|---|
+| 初始视角 (760, 210, 1150) | 整体比例、退台螺旋、幕墙反射 |
+| 贴近塔身（距离 25–60 m） | 幕墙单元、翼片、横梁无 Z-fighting；新效果无闪烁 |
+| 退台处 | 女儿墙、平台、幕墙在 tier 边界处无悬空或穿插 |
+| 塔冠和尖塔 | 百叶、凸缘、尖顶高度 |
+| 远景（3000–7000 m） | 无摩尔纹，新效果平滑淡出 |
+| 低角度仰视 | 地面不穿帮，相机 y ≥ 2 |
+
+每个视角保存截图，与上一阶段做对比。
+
+### 5.10 性能检查
+
+| 指标 | 标准（PROPOSED，需要在获得基线后调整） |
+|---|---|
+| FPS（桌面，初始视角） | 不低于基线的 90%，或 ≥ 55 FPS |
+| FPS（贴近塔身，全屏覆盖） | 不低于基线的 80% |
+| draw calls 增量 | Stage 3 ≤ +6 |
+| shader program 增量 | ≤ +4 |
+| 首帧时间 | 相比基线 ≤ +500 ms（shader 编译） |
+| 显存 | 新增纹理和缓冲 ≤ 16 MB |
+| 移动端 | 能够运行，并提供降级或关闭路径 |
+
+---
+
+## 6. 进入 Stage 3 前的建议（PROPOSED，本次未实施）
+
+| 优先级 | 建议 | 是否阻塞 Stage 3 |
+|---|---|---|
+| P1 | Stage 2.1 热修复：环缓存改名（例如 `_ringCache`），修复 `sampleSurface` | 不阻塞（Stage 3 方案不依赖该接口） |
+| P2 | 恢复 `getFloorLevels()` | 不阻塞 |
+| P2 | 记录 §4.2 中的性能基线 | **建议在开发 Stage 3 之前完成** |
+| P3 | 更新 HTML title、HUD MODE、onerror 文案、文件头注释 | 不阻塞 |
+| P3 | 让尖塔和裙楼读取 config 字段，或者修正 config 注释 | 不阻塞（会改变外观，需要重新验收） |
+| P3 | `getTiers()` 拷贝 `ringYs`；深冻结 `FACADE_DEFAULTS` | 不阻塞 |
