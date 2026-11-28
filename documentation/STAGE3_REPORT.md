@@ -40,9 +40,9 @@
 | 参数 | 默认值 |
 |---|---|
 | `speed` | 18 m/s |
-| `columnCount` | 96 |
+| `columnCount` | 112 |
 | `rowHeightMeters` | 4.8 m |
-| `tailLength` | 90 行（432 m，覆盖到建筑底部） |
+| `tailLength` | 120 行（576 m，覆盖到建筑底部） |
 | `brightness` | 1.5 |
 | `intensity` | 1.7 |
 | `color` | `0x39ff88` |
@@ -59,7 +59,7 @@
 
 **幕墙协调（2026-11-28 根据用户反馈调整）**：Matrix 模式下通过 `generator.setFacadeVisible(false)` 隐藏**整个幕墙 Group**，让字符流直接附着在主体表面，避免玻璃反射与金属翼片/百叶遮挡导致字符看不清；切回 Day 时 `setFacadeVisible(true)` 恢复。只改 `Group.visible`，**不修改任何部件的 `visible`、几何或材质**，因此 Day 外观逐像素完全恢复。
 
-**深色环境（2026-11-28 第二/三轮反馈）**：Matrix 模式把 `renderer.toneMappingExposure` 从 0.55 降到 **0.08**、隐藏天空网格、背景设为 `0x020806`、移除 `scene.environment` 反射，并关闭 `sunLight.castShadow`（黑夜不应有日光投影）。由于自定义字符 Shader **不含 tonemapping 代码**，压暗曝光只影响建筑与地面，字符保持原亮度，对比度大幅提升。Day 模式精确恢复曝光、背景、天空、环境反射与阴影（`shadowMap.needsUpdate = true` 重绘）。
+**深色环境（2026-11-28 第二/三轮反馈）**：Matrix 模式把 `renderer.toneMappingExposure` 从 0.55 降到 **0.18**、隐藏天空网格、背景设为 `0x020806`、移除 `scene.environment` 反射，并关闭 `sunLight.castShadow`（黑夜不应有日光投影）。由于自定义字符 Shader **不含 tonemapping 代码**，压暗曝光只影响建筑与地面，字符保持原亮度，对比度大幅提升。Day 模式精确恢复曝光、背景、天空、环境反射与阴影（`shadowMap.needsUpdate = true` 重绘）。
 
 **深度修正（2026-11-28 第二轮反馈）**：叠加层不再与建筑表面共面。`offsetGeometry()` 复制三块表面几何并沿顶点法线外移 **0.25 m**，副本归矩阵模块所有、`dispose()` 时释放；原建筑几何不变。这样字符严格位于墙体外侧，不再出现“部分嵌在墙里、部分在外”的现象。
 
@@ -71,10 +71,10 @@
 |---|---|---|
 | 页面启动 | `__burjReady = true`，无错误面板，HUD 正常（828 m / 27 / 751,208） | PASS |
 | Shader 编译 | 无 `THREE.WebGLProgram` 错误；programs 11 → 12（激活后新增 1） | PASS |
-| Day → Matrix 画面变化 | 全画面压暗至近黑（曝光 0.55 → 0.08） | PASS（明显） |
-| 字符亮度 | 字符保持明亮，建筑接近全黑 | PASS |
-| 字符纵向分布 | 绿色像素在画面上/中/下三段为 150 / 626 / 461，底部也有字符 | PASS（覆盖改善） |
-| 两个时间点变化 | 推进约 1.3 s 后 1,389 个像素变化 | PASS（动态） |
+| Day → Matrix 画面变化 | 全画面压暗（曝光 0.55 → 0.18）；平均亮度 186.7 → 22.2 | PASS（明显） |
+| 字符亮度 | 字符保持明亮，建筑呈暗轮廓 | PASS |
+| 字符纵向分布 | 绿色像素在画面上/中/下三段为 126 / 895 / 567，底部也有字符 | PASS（覆盖改善） |
+| 两个时间点变化 | 推进约 1.3 s 后 1,474 个像素变化 | PASS（动态） |
 | 阴影 | Day `castShadow=true` → Matrix `false` → Day `true` | PASS |
 | 换相机角度 | 字符仍渲染在新角度表面；画面整体变化 89%（换视角本身导致） | PASS |
 | Matrix → Day 恢复 | 像素变化 **0**，颜色与基线逐像素一致；幕墙 Group 与各部件 visible 全部恢复 | PASS |

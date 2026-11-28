@@ -14,9 +14,9 @@ import { createAtlas } from './matrix-atlas.js';
 /** 默认参数；全部可通过 setOptions() 覆盖 */
 export const MATRIX_DEFAULTS = Object.freeze({
   speed: 18,             // 纵向流速（m/s）
-  columnCount: 96,       // 周向列数（覆盖更均匀）
+  columnCount: 112,      // 周向列数（覆盖更均匀）
   rowHeightMeters: 4.8,  // 字符行高（约 1.3 层，兼顾可读性与柱列密度）
-  tailLength: 90,        // 尾迹行数（约 432 m，让字符覆盖到建筑底部）
+  tailLength: 120,       // 尾迹行数（约 576 m，覆盖到建筑底部）
   brightness: 1.5,
   intensity: 1.7,
   color: 0x39ff88,

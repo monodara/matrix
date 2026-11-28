@@ -622,7 +622,7 @@ class App {
     if (v) {
       if (this.matrixMode) {
         // 字符 Shader 不含 tonemapping，压暗曝光只会让建筑/地面变暗，字符保持明亮
-        this.renderer.toneMappingExposure = 0.08;
+        this.renderer.toneMappingExposure = 0.18;
         this.scene.background = this._matrixBackground;
         this.scene.environment = null;
         if (v.sky) v.sky.visible = false;
