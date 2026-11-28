@@ -147,6 +147,34 @@ function createGeometryLines(generator) {
     }
   }
 
+  // 尖塔线框：getProfileAt() 在尖塔区间返回 null，直接从 LatheGeometry 顶点生成。
+  // LatheGeometry 顶点按 (轮廓点 i) × (radialSegments + 1) 排列。
+  const spire = (generator?.getSurfaceGeometries?.() || []).find((s) => s.name === 'spire');
+  if (spire && spire.geometry) {
+    const sp = spire.geometry.attributes.position;
+    const segments = generator?.params?.spire?.radialSegments || 48;
+    const perRing = segments + 1;
+    const ringCount = Math.floor(sp.count / perRing);
+    if (ringCount > 1) {
+      const ringStep = Math.max(1, Math.floor(ringCount / 22));
+      for (let i = 0; i < ringCount; i += ringStep) {
+        for (let j = 0; j < segments; j++) {
+          const a = i * perRing + j;
+          const b = i * perRing + j + 1;
+          positions.push(sp.getX(a), sp.getY(a), sp.getZ(a), sp.getX(b), sp.getY(b), sp.getZ(b));
+        }
+      }
+      const ribStep = Math.max(1, Math.floor(segments / 24));
+      for (let j = 0; j <= segments; j += ribStep) {
+        for (let i = 0; i < ringCount - 1; i++) {
+          const a = i * perRing + j;
+          const b = (i + 1) * perRing + j;
+          positions.push(sp.getX(a), sp.getY(a), sp.getZ(a), sp.getX(b), sp.getY(b), sp.getZ(b));
+        }
+      }
+    }
+  }
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 414, 0), 1000);

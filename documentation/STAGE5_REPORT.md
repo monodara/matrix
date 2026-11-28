@@ -46,7 +46,7 @@
 
 ### 3.3 Geometry 技术线框
 
-- 用 `getTiers()` / `getProfileAt()` 从真实截面生成 Y 形轮廓环（每一层）、竖直棱线（每 15° 一根）、退台与裙楼水平环线，共约 **42,964** 条线段。
+- 用 `getTiers()` / `getProfileAt()` 从真实截面生成 Y 形轮廓环（每一层）、竖直棱线（每 15° 一根）、退台与裙楼水平环线；尖塔因 `getProfileAt()` 返回 null，改为从 spire 的 LatheGeometry 顶点生成水平环与纵向母线。合计约 **46,137** 条线段，线框延伸至 828 m 塔顶。
 - 蓝色 `THREE.LineSegments` + 辉光叠加层，`depthTest=false`；Geometry 模式下隐藏不透明建筑主体，形成全息蓝图效果（仍为真实 3D，随相机旋转）。
 
 ### 3.4 Matrix 与粒子协调

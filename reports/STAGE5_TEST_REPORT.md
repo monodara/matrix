@@ -34,7 +34,8 @@
 |---|---|---|
 | 覆盖层显隐 | NIGHT：night opacity 1 / geo 0；GEOMETRY：night 0 / geo 1 | PASS |
 | 过渡中断 | MATRIX 过渡中切回 DAY，最终恢复 DAY 全部参数 | PASS |
-| Geometry 线段数 | 约 42,964 条（来自真实 tier / profile，含楼层环、竖棱、退台与裙楼） | PASS |
+| Geometry 线段数 | 约 46,137 条（楼层环、竖棱、退台、裙楼 + spire LatheGeometry 塔尖） | PASS |
+| Geometry 塔尖 | 线框最高 y = 828 m，尖塔顶点数 6,183 | PASS |
 | Geometry 实体隐藏 | 该模式隐藏不透明建筑主体，线框 `depthTest=false`，全息蓝图可见 | PASS |
 
 ## 4. 演出协调
