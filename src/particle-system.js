@@ -86,8 +86,8 @@ const VERTEX_SHADER = /* glsl */ `
 
     vLocal = local;
     vCategory = aCategory;
-    // 飘得越远越淡（uFloatMax 作为淡出参考距离），但保留最低可见度
-    float fade = mix(1.0, 0.25, clamp(rise / uFloatMax, 0.0, 1.0));
+    // 飘得越远越淡，最终完全消失（不再停留在空中）
+    float fade = 1.0 - clamp(rise / uFloatMax, 0.0, 1.0);
     vAlpha = mix(0.45, 1.0, ease) * mix(1.0, 0.65, local) * fade;
   }
 `;
@@ -320,7 +320,7 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
     uSpread: { value: 300 },
     uDrift: { value: 18 },
     uFloatSpeed: { value: 60 },
-    uFloatMax: { value: 900 },
+    uFloatMax: { value: 480 },
     uFloatTime: { value: 0 },
     uRadialSpread: { value: 140 },
     uPointSize: { value: 5.0 },
