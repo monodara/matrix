@@ -1,0 +1,99 @@
+# Burj Khalifa · Procedural Digital Twin
+
+程序化生成的哈利法塔 Three.js 实时三维作品。建筑几何、幕墙构件、天空与纹理均由代码生成，不使用外部模型、照片贴图、字体图集或预渲染特效。
+
+## 当前状态（2026-11-28）
+
+- **Stage 1**：主体几何（Y 形平面、退台、塔冠、尖塔、裙楼）——已归档，可通过 `index-stage1.html` 运行。
+- **Stage 2**：玻璃幕墙、金属翼片/百叶、实例化与采样接口——已人工验收并冻结。
+- **Stage 2.1**：热修复（`ebdacc9`）——修复 `sampleSurface` 缓存冲突、恢复 `getFloorLevels()`、补齐 `getStats()` 兼容字段、`getTiers()` 拷贝 `ringYs`；随后更新文档与文案、健壮性修正。
+- **Stage 3**：Matrix 表面字符流——**尚未实现**，接入计划见 `documentation/STAGE3_INTEGRATION_PLAN.md`（若存在）。
+
+## 运行
+
+ES Modules + CDN importmap 需要本地 HTTP 服务，不能用 `file://` 直接打开。
+
+```powershell
+python -m http.server 8080
+```
+
+然后访问：
+
+- Stage 2（当前工作版本）：<http://localhost:8080/index-stage2-test.html>
+- Stage 1（归档入口）：<http://localhost:8080/index-stage1.html>
+
+依赖：Three.js `0.160.0`，由 `index-*.html` 的 importmap 指向 jsDelivr；首次加载需要网络访问 CDN。
+
+## 操作
+
+- 左键拖动：旋转
+- 滚轮 / 双指：缩放
+- 右键拖动 / 双指拖动：平移
+- HUD 显示高度、退台数、模型三角形数、绘制三角形数、FPS 与相机位置
+
+## 目录
+
+| 路径 | 说明 |
+|---|---|
+| `index-stage2-test.html` | Stage 2 入口（当前工作版本） |
+| `index-stage1.html` | Stage 1 入口 |
+| `src/main-stage2-test.js` | Stage 2 主程序：渲染器、程序化天空、光照、阴影、场地、控制器、HUD |
+| `src/main.js` | Stage 1 主程序 |
+| `src/burj-generator-stage2-final.js` | Stage 2 生成器：主体、裙楼、尖塔、入口、幕墙、采样 |
+| `src/burj-generator.js` | Stage 1 生成器 |
+| `src/config.js` | 参数与 828 m 总高 |
+| `documentation/` | API 合同、架构审计、基线报告、基线说明 |
+| `baseline/stage2-accepted/` | 冻结基线指针（源码在 git 标签 `stage2-baseline`） |
+| `test/` | 与渲染无关的遗留 Python 测试 |
+
+## 常用接口
+
+在浏览器控制台中，当前应用实例为 `window.__burjApp`，生成器为 `window.__burjApp.generator`。
+
+```js
+const g = window.__burjApp.generator;
+g.generate();                       // 生成几何（App 启动时已调用）
+g.getStats();                       // 统计：triangles / vertices / instances / ...
+g.getSurfaceGeometries();           // [tower, spire, podium] 的几何描述
+g.getTiers();                       // tier 数组（ringYs 为拷贝）
+g.getSetbackSchedule();             // 退台计划
+g.getProfileAt(300);                // 指定高度的截面
+g.sampleSurface(1000);              // 按面积加权采样表面点（需已 generate）
+g.sampleFacade(1000);               // 采样幕墙实例
+g.getFacadeMeshes();                // glass / podiumGlass / louvres / fins / trim
+g.setFacadeVisible(false, 'fins');  // 隐藏指定幕墙部件
+g.dispose();                        // 释放生成器资源
+```
+
+完整接口与语义见 `documentation/API_CONTRACT.md`。
+
+## 实测数据（2026-11-28，桌面档 N=360）
+
+| 项 | 值 |
+|---|---|
+| 总高 / 主体顶 | 828 m / 586.8 m |
+| 楼层 / 退台 / tier | 163 / 27 / 31 |
+| 三角形 / 顶点 | 751,208 / 1,149,369 |
+| 实例 / 估算 drawCalls | 51,440 / 21 |
+| 生成耗时 | 约 100 ms（历史记录 97.6 ms；依赖设备） |
+| 观察帧率 | 约 32 FPS（无头 Chromium 1000×700；非性能承诺） |
+
+## 已知限制
+
+- 尖塔与裙楼目前未读取 `config.js` 中的对应字段；修改其尺寸会改变已验收外观，因此需要重新验收。
+- 相机只约束 target 高度，防止穿过建筑本体的碰撞尚未实现。
+- `sampleSurface` 首次调用会构建约 40 MB 的三角形面积表，高频采样前应评估。
+- WebGL 上下文丢失后需刷新页面；未实现 `webglcontextrestored` 恢复。
+- 未标准化测试 Firefox / Safari 与移动设备。
+- `test/` 目录中的 Python 文件与本项目渲染无关。
+
+## 基线回退
+
+冻结版本保存在 git 标签 `stage2-baseline`（提交 `bfdb2d33a7d07ce0e40be0ac7c21ffe0bbe64ccb`）：
+
+```powershell
+git show stage2-baseline:src/burj-generator-stage2-final.js
+git diff stage2-baseline -- src/burj-generator-stage2-final.js
+```
+
+不得修改该标签指向的内容。

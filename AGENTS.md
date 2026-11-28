@@ -20,7 +20,7 @@
 1. `documentation/PROJECT_ARCHITECTURE.md`
 2. `documentation/API_CONTRACT.md`
 3. `documentation/STAGE2_BASELINE_REPORT.md`
-4. `documentation/STAGE3_INTEGRATION_PLAN.md`（目前缺失；若未来存在则读取并核对）
+4. `documentation/STAGE3_INTEGRATION_PLAN.md`（2026-11-28 已写入，状态 PROPOSED，尚未实现；实现前须重新核对）
 5. `baseline/stage2-accepted/` 中的实际源码、入口及基线说明。
 
 先列出实际目录树、入口、模块导入关系和运行方式。若目录布局与本文不同，以实际文件为准，报告差异，不擅自移动文件。文档用于理解设计；当前行为与接口以已验收源码为准。若用户需求、接口合同与源码冲突，记录具体文件、函数、行号、影响及建议，必要时请求确认。不要自行把差异解释成已批准的 API 变更。
@@ -41,6 +41,8 @@ baseline/stage2-accepted/
   src/burj-generator.js
   BASELINE_INFO.md
 ```
+
+> 实际布局说明（2026-11-28 核对）：冻结源码不重复放在本目录，而是保存在 git 标签 `stage2-baseline`（指向 `bfdb2d3`）中。`baseline/stage2-accepted/` 现有 `README.md` 说明如何取出和比对冻结版本；根目录 `documentation/` 存放四份文档，`index-stage2-test.html` 与 `src/` 为可修改的工作副本。上表路径应理解为标签内路径。
 
 优先检查 `index-stage2-test.html` 的实际导入链；不要误把早期 `main.js` 或 `burj-generator.js` 当作 Stage 2 最终版本。历史生成曾发生输出截断、缺失注册表和 HUD 字段不匹配，不能仅凭文件名判断正确性。
 
@@ -182,7 +184,7 @@ baseline/stage2-accepted/
 
 - 完整读取三份文档和实际 Stage 2 基线，核对模块及 API；输出文件路径、函数和实际行号。
 - 报告文档与代码差异、Stage 3 可复用接口、技术风险、缺失依赖及运行方法。
-- 提出 Stage 3 最小接入方案和测试计划；经用户授权后才写入缺失的 `STAGE3_INTEGRATION_PLAN.md`。
+- 提出 Stage 3 最小接入方案和测试计划；`STAGE3_INTEGRATION_PLAN.md` 已于 2026-11-28 写入并标记为 PROPOSED，Stage 3 实现仍需用户明确批准。
 - 不修改基线、现有文档或实现代码，不安装依赖；完成报告后停止等待确认。
 
 用户批准 Stage 3 后，仅执行该阶段范围；不得自行跳到 Stage 4 或全面重构。每次新会话重新读取本文件和当前阶段文档，不依赖旧聊天记忆。

@@ -170,10 +170,11 @@
 
 **仍存在或需要验证**：
 1. 尖塔和裙楼忽略 config 字段；源码注释中“config.js 未提供”的说法与事实不符；
-2. 文案：title、HUD MODE、onerror 提示、文件头注释；
+2. 文案问题已于 2026-11-28 修正（标题、HUD MODE、onerror 提示、文件头注释），并补充 `index-stage1.html` 入口；
 3. `FACADE_DEFAULTS` 嵌套对象没有冻结；
-4. 移动端、WebGL 上下文丢失、`App.dispose()` 仍未验证；
-5. `sampleSurface` 首次调用会构建约 40 MB 的面积表，Stage 4 高频采样前应评估。
+4. 移动端**生成器路径**已验证（N=240 / detail 0.75，见 §4.4），但真实移动设备、触控手势与 WebGL 上下文丢失仍未验证；
+5. `App.dispose()` 已于 2026-11-28 验证（含连续两次调用，见 §4.4）；
+6. `sampleSurface` 首次调用会构建约 40 MB 的面积表，Stage 4 高频采样前应评估。
 
 ---
 
@@ -234,6 +235,30 @@
 | `sampleFacade(1000)` | count 1000 |
 | 重复 `generate()` | 几何/纹理/程序数 16/6/11 → 16/6/11 |
 | 连续两次 `dispose()` | 无异常；几何 16→6、纹理 6→3（剩余为 App 所有） |
+
+### 4.4 2026-11-28 补充验证（其余接口与生命周期）
+
+同样在桌面档 N=360 的浏览器实例中执行，结果如下：
+
+| 检查 | 实测结果 |
+|---|---|
+| `getSurfaceGeometries()` | 长度 3；name = tower / spire / podium；顶点数 139,323 / 3,822 / 2,888；tower 与 podium 含 position/normal/uv/color/aFloor，spire 含 position/uv/normal |
+| `getSetbackSchedule()` | 长度 27；floor 20 → 157；单调递增；`lengthAfter` 存在 |
+| `getProfileAt(300)` | `{kind:'body', radii.length:360, points.length:720, normals.length:720}` |
+| `getProfileAt(0)` | `{kind:'body', tierIndex:0, radii.length:360}` |
+| `getProfileAt(700)` | `null`（尖塔区间，符合静态推导） |
+| `getFacadeMeshes()` | glass / podiumGlass / louvres / fins / trim 均存在（非 null） |
+| `setFacadeVisible()` | 整体开关作用于 `_facadeGroup`；指定 part 时只改对应 Mesh；未知 part 返回 false 且不改变可见性；整体 `true` 不恢复被单独关闭的部件（已写入 API_CONTRACT §2.12） |
+| 移动端档生成器（N=240，`facadeDetail=0.75`） | 生成耗时 59 ms；triangles 553,388；vertices 851,389；instances 38,624；`sampleFacade(100)` 与 `sampleSurface(5)` 均正常；`dispose()` 后 `data === null` |
+| `App.dispose()` | 首次调用无异常：`disposed=true`、`renderer=null`、`generator=null`、场景 children 0、canvas 从 DOM 移除；连续第二次调用无异常 |
+| 观察帧率 | 初始视角连续采样稳定在约 32 FPS（无头 Chromium 1000×700；非跨设备性能承诺） |
+| 渲染像素检查 | 手动 `renderer.render` 后从 canvas 采样 100×70 像素：最小亮度 54.7、最大 220.3、66 个颜色桶，确认画面非空白 |
+
+**同批修正的健壮性问题（文案/逻辑，不改变建筑外观）**：
+
+1. `index-stage2-test.html` / `index-stage1.html` 增加 `window.__burjHideBootError()`；当 20 秒看门狗因初始化较慢而误报后，只要初始化最终成功就清除错误面板。此前即使建筑正常渲染，错误面板仍会遮挡画面。
+2. `src/main-stage2-test.js:37` / `src/main.js:37` 的 `nextPaint()` 增加 300 ms 兜底定时器：后台标签页或渲染循环被节流时 `requestAnimationFrame` 可能长期不触发，导致 `boot()` 永久卡在 `await nextPaint()` 并在 20 秒后误报超时。兜底不改变前台正常路径。
+3. 标题、HUD MODE、onerror 提示和文件头注释中的 `Phase 1 / src/main.js / index.html` 改为实际阶段与文件名；补充 `index-stage1.html` 作为 Stage 1 可运行入口。
 
 ---
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Burj Khalifa · Procedural Digital Twin · Phase 1</title>
+  <title>Burj Khalifa · Procedural Digital Twin · Stage 2 · Facade</title>
   <style>
     :root {
       --fg: rgba(220, 235, 245, 0.92);
@@ -91,7 +91,7 @@
 
   <div id="hud">
     <div class="title">BURJ KHALIFA · DIGITAL TWIN</div>
-    <div class="row"><span class="k">MODE</span><span class="v" id="hud-mode">PHASE 1 · GEOMETRY</span></div>
+    <div class="row"><span class="k">MODE</span><span class="v" id="hud-mode">STAGE 2 · FACADE</span></div>
     <div class="row"><span class="k">HEIGHT</span><span class="v" id="hud-height">— m</span></div>
     <div class="row"><span class="k">SETBACKS</span><span class="v" id="hud-setbacks">—</span></div>
     <div class="row"><span class="k">MODEL TRIS</span><span class="v" id="hud-model-tris">—</span></div>
@@ -128,6 +128,10 @@
         if (loader) loader.className = 'hidden';
       }
       window.__burjShowError = showBootError;
+      window.__burjHideBootError = function () {
+        var box = document.getElementById('error');
+        if (box && window.__burjReady) box.className = '';
+      };
       window.__burjReady = false;
 
       try {
@@ -167,6 +171,6 @@
   </script>
 
   <script type="module" src="./src/main-stage2-test.js"
-    onerror="window.__burjShowError && window.__burjShowError('模块加载失败', '无法加载 src/main.js 或其依赖的 Three.js CDN 模块。', '请检查网络连接，并通过本地 HTTP 服务器（而非 file://）打开页面。')"></script>
+    onerror="window.__burjShowError && window.__burjShowError('模块加载失败', '无法加载 src/main-stage2-test.js 或其依赖的 Three.js CDN 模块。', '请检查网络连接，并通过本地 HTTP 服务器（而非 file://）打开页面。')"></script>
 </body>
 </html>

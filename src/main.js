@@ -6,9 +6,9 @@
  *  - ./config.js         CONFIG / createRng
  *  - ./burj-generator.js BUILDING_GENERATORS（BurjKhalifaGenerator）
  *
- * 引用的 DOM ID（均在 index.html 中定义）：
+ * 引用的 DOM ID（均在 index-stage1.html 中定义）：
  *  viewport, loader, hud-mode, hud-height, hud-setbacks, hud-model-tris, hud-tris, hud-fps, hud-cam
- *  错误提示通过 index.html 中的 window.__burjShowError 显示。
+ *  错误提示通过 index-stage1.html 中的 window.__burjShowError 显示。
  */
 
 import * as THREE from 'three';
@@ -36,7 +36,11 @@ function formatInt(n) {
 /** 等待浏览器至少完成一次绘制（保证加载提示在同步生成几何前可见） */
 function nextPaint() {
   return new Promise((resolve) => {
-    requestAnimationFrame(() => setTimeout(resolve, 0));
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    requestAnimationFrame(() => setTimeout(finish, 0));
+    // 后台标签页或被节流的渲染循环中 rAF 可能长时间不触发，兜底继续初始化
+    setTimeout(finish, 300);
   });
 }
 
@@ -539,7 +543,7 @@ class App {
   /* ---------------------------------------------------------------- */
   _initHudStatic() {
     const s = this.buildingStats;
-    setText(this.hud.mode, `PHASE 1 · ${String(CONFIG.quality).toUpperCase()}`);
+    setText(this.hud.mode, `STAGE 1 · ${String(CONFIG.quality).toUpperCase()}`);
     if (s) {
       setText(this.hud.height, `${s.height.toFixed(1)} m`);
       setText(this.hud.setbacks, `${s.setbacks}`);
@@ -640,7 +644,7 @@ class App {
 /* ------------------------------------------------------------------ */
 async function boot() {
   if (window.__burjNoWebGL2) {
-    // index.html 预检测已显示错误信息
+    // index-stage1.html 预检测已显示错误信息
     if (window.__burjBootTimer) clearTimeout(window.__burjBootTimer);
     return;
   }
@@ -660,6 +664,7 @@ async function boot() {
     app.init();
     window.__burjReady = true;
     if (window.__burjBootTimer) clearTimeout(window.__burjBootTimer);
+    if (typeof window.__burjHideBootError === 'function') window.__burjHideBootError();
     window.__burjApp = app;
   } catch (err) {
     console.error(err);

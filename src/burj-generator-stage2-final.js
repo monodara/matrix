@@ -1,5 +1,5 @@
 /**
- * src/burj-generator.js
+ * src/burj-generator-stage2-final.js
  * 哈利法塔程序化建筑生成器（第二阶段：玻璃幕墙与金属外立面）
  *
  * 几何方法（第一阶段，保持不变）：

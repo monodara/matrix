@@ -27,7 +27,7 @@
 | `sampleSurface(count, seed)` | IMPLEMENTED / **FIXED**（2026-11-28 运行时验证） | 否 | 是 |
 | `getFacadeMeshes()` | IMPLEMENTED / NEEDS_VERIFICATION | 否 | 否（Stage 2 新增） |
 | `sampleFacade(count, options)` | IMPLEMENTED / USER_VERIFIED（count/styles/floors 已核对） | 否 | 否（Stage 2 新增） |
-| `setFacadeVisible(visible, part)` | IMPLEMENTED / NEEDS_VERIFICATION | 否 | 否（Stage 2 新增） |
+| `setFacadeVisible(visible, part)` | IMPLEMENTED / USER_VERIFIED（2026-11-28） | 否 | 否（Stage 2 新增） |
 | `getFacadeInfo()` | IMPLEMENTED / USER_VERIFIED（2026-11-28；未在问询列表中，但实际存在） | 否 | 否 |
 | `dispose()` | IMPLEMENTED / USER_VERIFIED（2026-11-28，含连续两次调用） | 条件调用 | 是（实现不同） |
 | `getFloorLevels()` | IMPLEMENTED / USER_VERIFIED（2026-11-28 恢复） | 否 | 是 |
@@ -252,7 +252,7 @@
 
 ### 2.12 `setFacadeVisible(visible = true, part)`
 
-**状态**：IMPLEMENTED / NEEDS_VERIFICATION
+**状态**：IMPLEMENTED / USER_VERIFIED（2026-11-28 运行时验证）
 
 | 参数 | 说明 |
 |---|---|
@@ -262,6 +262,8 @@
 返回值：成功为 `true`；未生成，或指定的 part 不存在时为 `false`。只修改 `Object3D.visible`，不释放任何资源。
 
 注意：隐藏幕墙后，被遮挡的 tower 玻璃墙（`glass` 材质）会直接暴露出来，外观会明显变化。
+
+**语义补充**：整体开关与部件开关是独立的。对某个部件执行 `setFacadeVisible(false, part)` 后，再调用 `setFacadeVisible(true)` **不会**恢复该部件，只会重新显示整个幕墙 Group；必须对每个部件分别调用 `setFacadeVisible(true, part)` 才能恢复。2026-11-28 实测：未知 part 返回 `false` 且不改变任何可见性；`glass`、`fins` 可独立关闭并恢复。
 
 ### 2.13 `getFacadeInfo()`
 

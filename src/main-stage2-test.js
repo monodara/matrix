@@ -1,14 +1,14 @@
 /**
- * src/main.js
- * 第一阶段入口：渲染器、程序化天空与环境反射、太阳光与阴影、场地、OrbitControls、基础 HUD
+ * src/main-stage2-test.js
+ * 第二阶段入口：渲染器、程序化天空与环境反射、太阳光与阴影、场地、OrbitControls、基础 HUD
  *
  * 依赖：
  *  - ./config.js         CONFIG / createRng
  *  - ./burj-generator-stage2-final.js BUILDING_GENERATORS（BurjKhalifaGenerator）
  *
- * 引用的 DOM ID（均在 index.html 中定义）：
+ * 引用的 DOM ID（均在 index-stage2-test.html 中定义）：
  *  viewport, loader, hud-mode, hud-height, hud-setbacks, hud-model-tris, hud-tris, hud-fps, hud-cam
- *  错误提示通过 index.html 中的 window.__burjShowError 显示。
+ *  错误提示通过 index-stage2-test.html 中的 window.__burjShowError 显示。
  */
 
 import * as THREE from 'three';
@@ -36,7 +36,11 @@ function formatInt(n) {
 /** 等待浏览器至少完成一次绘制（保证加载提示在同步生成几何前可见） */
 function nextPaint() {
   return new Promise((resolve) => {
-    requestAnimationFrame(() => setTimeout(resolve, 0));
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    requestAnimationFrame(() => setTimeout(finish, 0));
+    // 后台标签页或被节流的渲染循环中 rAF 可能长时间不触发，兜底继续初始化
+    setTimeout(finish, 300);
   });
 }
 
@@ -544,7 +548,7 @@ class App {
   /* ---------------------------------------------------------------- */
   _initHudStatic() {
     const s = this.buildingStats;
-    setText(this.hud.mode, `PHASE 1 · ${String(CONFIG.quality).toUpperCase()}`);
+    setText(this.hud.mode, `STAGE 2 · ${String(CONFIG.quality).toUpperCase()}`);
     if (s) {
       const data = this.generator && this.generator.data;
       const height = Number(data?.totalHeight ?? data?.measuredHeight ?? 828);
@@ -649,7 +653,7 @@ class App {
 /* ------------------------------------------------------------------ */
 async function boot() {
   if (window.__burjNoWebGL2) {
-    // index.html 预检测已显示错误信息
+    // index-stage2-test.html 预检测已显示错误信息
     if (window.__burjBootTimer) clearTimeout(window.__burjBootTimer);
     return;
   }
@@ -669,6 +673,7 @@ async function boot() {
     app.init();
     window.__burjReady = true;
     if (window.__burjBootTimer) clearTimeout(window.__burjBootTimer);
+    if (typeof window.__burjHideBootError === 'function') window.__burjHideBootError();
     window.__burjApp = app;
   } catch (err) {
     console.error(err);
