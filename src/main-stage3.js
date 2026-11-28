@@ -124,7 +124,8 @@ class App {
       background: this.scene.background,
       environment: this.scene.environment,
       sky,
-      skyVisible: sky ? sky.visible : true
+      skyVisible: sky ? sky.visible : true,
+      sunShadow: this.sunLight ? this.sunLight.castShadow : true
     };
     this._initControls();
     this._initEvents();
@@ -621,15 +622,21 @@ class App {
     if (v) {
       if (this.matrixMode) {
         // 字符 Shader 不含 tonemapping，压暗曝光只会让建筑/地面变暗，字符保持明亮
-        this.renderer.toneMappingExposure = 0.12;
+        this.renderer.toneMappingExposure = 0.08;
         this.scene.background = this._matrixBackground;
         this.scene.environment = null;
         if (v.sky) v.sky.visible = false;
+        // 黑夜不应有日光的投影
+        if (this.sunLight) this.sunLight.castShadow = false;
       } else {
         this.renderer.toneMappingExposure = v.exposure;
         this.scene.background = v.background;
         this.scene.environment = v.environment;
         if (v.sky) v.sky.visible = v.skyVisible;
+        if (this.sunLight) {
+          this.sunLight.castShadow = v.sunShadow;
+          this.renderer.shadowMap.needsUpdate = true;
+        }
       }
     }
     setText(this.hud.mode, `STAGE 3 · ${this.matrixMode ? 'MATRIX' : 'DAY'}`);
