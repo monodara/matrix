@@ -31,8 +31,9 @@
 
 ### 3.1 统一释放阈值 `aRelease`
 
-- CPU 与 GLSL 逐行对应的 3D value noise + 高度权重：
-  `release = clamp((worldY / totalHeight) * 0.75 + noise3D(worldPos * 0.03) * 0.25, 0, 1)`
+- CPU 与 GLSL 逐行对应的 3D value noise + 高度权重（**从上往下解构**）：
+  `release = clamp(((totalHeight - worldY) / totalHeight) * 0.75 + noise3D(worldPos * 0.03) * 0.25, 0, 1)`
+  高度越高阈值越小，尖塔/塔冠先溶解；实测四个高度带平均阈值 0.816（底部）→ 0.588 → 0.423 → 0.254（顶部）。
 - 建筑片元：`if (uDissolve > s4b_release(vS4bWorld, height)) discard;`
 - 粒子：预烘焙 `aRelease`；`local = clamp((uProgress - aRelease)/(1 - aRelease), 0, 1)`，`local<=0` 时 fragment discard。
 - 两者由**同一个 `uProgress`** 驱动，保证“建筑局部消失 ↔ 对应粒子释放”同步。实测 60,000 个 `aRelease` 分布 min 0.017 / max 0.92 / avg 0.349，无 NaN。

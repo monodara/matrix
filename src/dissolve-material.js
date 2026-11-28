@@ -48,7 +48,8 @@ export function releaseThreshold(worldPos, totalHeight = 828) {
   const y = Array.isArray(worldPos) ? worldPos[1] : worldPos.y;
   const z = Array.isArray(worldPos) ? worldPos[2] : worldPos.z;
   const n = noise3D(x * 0.03, y * 0.03, z * 0.03);
-  const v = (y / totalHeight) * 0.75 + n * 0.25;
+  // 从上往下解构：高度越高阈值越小，先被 uDissolve 越过
+  const v = ((totalHeight - y) / totalHeight) * 0.75 + n * 0.25;
   return Math.max(0, Math.min(1, v));
 }
 
@@ -78,7 +79,8 @@ const NOISE_GLSL = /* glsl */ `
   }
   float s4b_release(vec3 worldPos, float totalHeight) {
     float n = s4b_noise3D(worldPos * 0.03);
-    return clamp((worldPos.y / totalHeight) * 0.75 + n * 0.25, 0.0, 1.0);
+    // 从上往下解构：高度越高阈值越小
+    return clamp(((totalHeight - worldPos.y) / totalHeight) * 0.75 + n * 0.25, 0.0, 1.0);
   }
 `;
 
