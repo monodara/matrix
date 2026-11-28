@@ -1,6 +1,6 @@
 # Stage 3 接入计划：Matrix 表面字符流（PROPOSED）
 
-> 状态：**核心已实现（2026-11-28），等待用户人工验收**。方案与接口核对见下文；实现细节、实测结果与未实现项见 `documentation/STAGE3_REPORT.md`。
+> 状态：**核心已实现、实测并人工验收通过（2026-11-28）**。方案与接口核对见下文；实现细节、实测结果与未实现项见 `documentation/STAGE3_REPORT.md`。
 > 编写日期：2026-11-28
 > 依据：`documentation/API_CONTRACT.md`、`documentation/PROJECT_ARCHITECTURE.md`、`documentation/STAGE2_BASELINE_REPORT.md` 与实际源码审计（2026-11-28 运行时核对）。
 > 实现范围：tower / spire / podium 三块真实表面的叠加字符流已实现；**幕墙玻璃叠加**与**退台相位重置**属于可选增强，本阶段未实现。

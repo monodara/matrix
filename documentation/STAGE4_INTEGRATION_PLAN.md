@@ -1,6 +1,6 @@
 # Stage 4 接入计划：粒子解构与重组（PROPOSED — 第二轮深化）
 
-> 状态：**PROPOSED，等待人工批准**。本文只包含只读审计结论、深化设计与测试计划；**尚未写入任何 Stage 4 实现代码**。
+> 状态：**全部子阶段已实现并人工验收通过**。本文记录只读审计结论、深化设计与测试计划；实现文件与报告见各 Stage 4A/4B/4C 报告。
 > 编写日期：2026-11-28（第一轮）/ 2026-11-28（第二轮深化）
 > 原始版本：**保留在 Git 历史**，提交 `c4e6f4c`，可用 `git show c4e6f4c:documentation/STAGE4_INTEGRATION_PLAN.md` 取回。
 > 依据：`AGENTS.md`、`documentation/API_CONTRACT.md`、`documentation/STAGE2_BASELINE_REPORT.md`、`documentation/STAGE3_REPORT.md` 与实际源码审计。
@@ -329,5 +329,5 @@
 - 用户已完成第一轮计划的外部审查，**总体认可架构但暂不批准实现**，要求第二轮深化。
 - 用户于 2026-11-28 授权“仅修改计划文档，不编写实现代码”。
 - 本文为深化后的 PROPOSED 计划。
-- **2026-11-28 实现进度**：4A 粒子基础引擎已批准并实现；4B 空间解构与重组已批准、已实现并人工验收通过；4C Matrix 融合已批准、已实现并实测，等待人工视觉验收。
+- **2026-11-28 实现进度**：4A 粒子基础引擎、4B 空间解构与重组、4C Matrix 融合均已批准、实现并人工验收通过。
 - 4A 报告：`documentation/STAGE4A_REPORT.md`；4B 报告：`documentation/STAGE4B_REPORT.md`。
