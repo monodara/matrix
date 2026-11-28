@@ -8,6 +8,7 @@
 - **Stage 2**：玻璃幕墙、金属翼片/百叶、实例化与采样接口——已人工验收并冻结。
 - **Stage 2.1**：热修复（`ebdacc9`）——修复 `sampleSurface` 缓存冲突、恢复 `getFloorLevels()`、补齐 `getStats()` 兼容字段、`getTiers()` 拷贝 `ringYs`；随后更新文档与文案、健壮性修正。
 - **Stage 3**：Matrix 表面字符流——核心已实现并实测，视觉效果待人工验收；入口 `index-stage3.html`，报告见 `documentation/STAGE3_REPORT.md`。
+- **Stage 4**：粒子解构与重组——接入计划已写（PROPOSED），尚未实现；见 `documentation/STAGE4_INTEGRATION_PLAN.md`。
 
 ## 运行
 

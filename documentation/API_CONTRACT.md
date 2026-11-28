@@ -443,7 +443,7 @@ Stage 2 字段见 §2.4。App 只读取 `triangles`（MODEL TRIS、日志）和 
 
 实例数量的具体数值没有静态推导出精确值，需要在运行时记录（NEEDS_VERIFICATION，见基线报告）。
 
-### 4.7 `sampleSurface` 返回结构（设计值，Stage 2 中有缺陷）
+### 4.7 `sampleSurface` 返回结构（2026-11-28 已修复并验证）
 
 `{positions: Float32Array(3n), normals: Float32Array(3n)（面法线）, surfaceIds: Uint8Array(n)（0=tower, 1=spire, 2=podium）, count: n}`
 
