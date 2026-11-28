@@ -28,48 +28,94 @@ function hash01(n) {
   return x - Math.floor(x);
 }
 
-/** Night：用幕墙采样点生成程序化窗格灯光 */
+/** Night：程序化窗格灯光 + 退台/机电层水平光带 */
 function createNightLights(generator) {
   const group = new THREE.Group();
   group.name = 'stage5-night-lights';
-  const sample = generator?.sampleFacade?.(6000, { seed: 91017 });
-  if (!sample || sample.count === 0) return { group, dispose() {} };
+  const sample = generator?.sampleFacade?.(12000, { seed: 91017 });
+  let pointsGeometry = null;
+  let pointsMaterial = null;
 
-  const positions = new Float32Array(sample.count * 3);
-  const colors = new Float32Array(sample.count * 3);
-  for (let i = 0; i < sample.count; i++) {
-    const o = i * 3;
-    positions[o] = sample.positions[o];
-    positions[o + 1] = sample.positions[o + 1];
-    positions[o + 2] = sample.positions[o + 2];
-    const h = hash01(i + 1);
-    const lit = h > 0.55;
-    const warm = hash01(i * 3 + 7) > 0.45;
-    const brightness = lit ? 1.1 + hash01(i * 5 + 3) * 0.7 : 0.03;
-    colors[o] = (warm ? 1.0 : 0.72) * brightness;
-    colors[o + 1] = (warm ? 0.78 : 0.88) * brightness;
-    colors[o + 2] = (warm ? 0.42 : 1.0) * brightness;
+  if (sample && sample.count > 0) {
+    const positions = new Float32Array(sample.count * 3);
+    const colors = new Float32Array(sample.count * 3);
+    for (let i = 0; i < sample.count; i++) {
+      const o = i * 3;
+      positions[o] = sample.positions[o];
+      positions[o + 1] = sample.positions[o + 1];
+      positions[o + 2] = sample.positions[o + 2];
+      const h = hash01(i + 1);
+      const lit = h > 0.42;
+      const warm = hash01(i * 3 + 7) > 0.3; // 以暖黄为主
+      const brightness = lit ? 0.9 + hash01(i * 5 + 3) * 0.5 : 0.02;
+      colors[o] = (warm ? 1.0 : 0.78) * brightness;
+      colors[o + 1] = (warm ? 0.82 : 0.9) * brightness;
+      colors[o + 2] = (warm ? 0.45 : 1.0) * brightness;
+    }
+    pointsGeometry = new THREE.BufferGeometry();
+    pointsGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    pointsGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    pointsGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 400, 0), 1200);
+    pointsMaterial = new THREE.PointsMaterial({
+      size: 16,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const points = new THREE.Points(pointsGeometry, pointsMaterial);
+    points.frustumCulled = false;
+    group.add(points);
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 400, 0), 1200);
-  const material = new THREE.PointsMaterial({
-    size: 18,
-    sizeAttenuation: true,
-    vertexColors: true,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending
-  });
-  const points = new THREE.Points(geometry, material);
-  points.frustumCulled = false;
-  group.add(points);
+
+  // 水平光带：退台高度 + 机电层高度，沿真实截面生成暖黄环线
+  const ribbonPositions = [];
+  const schedule = generator?.getSetbackSchedule?.() || [];
+  const heights = schedule.map((s) => s.floor * 3.6).filter((y) => y > 10 && y < 828);
+  for (const f of [17, 40, 73, 109, 136, 154]) heights.push(f * 3.6);
+  for (const y of heights) {
+    const profile = generator?.getProfileAt?.(y);
+    if (!profile || !profile.points) continue;
+    const pts = profile.points;
+    const n = pts.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      ribbonPositions.push(pts[i * 2], y, pts[i * 2 + 1], pts[j * 2], y, pts[j * 2 + 1]);
+    }
+  }
+  let ribbonGeometry = null;
+  let ribbonMaterial = null;
+  if (ribbonPositions.length) {
+    ribbonGeometry = new THREE.BufferGeometry();
+    ribbonGeometry.setAttribute('position', new THREE.Float32BufferAttribute(ribbonPositions, 3));
+    ribbonGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 414, 0), 1000);
+    ribbonMaterial = new THREE.LineBasicMaterial({
+      color: 0xffe4ba,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const ribbon = new THREE.LineSegments(ribbonGeometry, ribbonMaterial);
+    ribbon.frustumCulled = false;
+    group.add(ribbon);
+  }
+
   return {
     group,
-    setOpacity(v) { material.opacity = Math.max(0, Math.min(1, v)); },
-    dispose() { geometry.dispose(); material.dispose(); }
+    setOpacity(v) {
+      const o = Math.max(0, Math.min(1, v));
+      if (pointsMaterial) pointsMaterial.opacity = o;
+      if (ribbonMaterial) ribbonMaterial.opacity = o;
+    },
+    dispose() {
+      if (pointsGeometry) pointsGeometry.dispose();
+      if (pointsMaterial) pointsMaterial.dispose();
+      if (ribbonGeometry) ribbonGeometry.dispose();
+      if (ribbonMaterial) ribbonMaterial.dispose();
+    }
   };
 }
 
@@ -216,7 +262,7 @@ export function createModeController({ scene, generator, renderer, matrix }) {
 
   const PRESETS = {
     [MODE.DAY]: { exposure: base.exposure, background: base.background, environment: base.environment, sky: base.skyVisible, shadow: base.sunShadow, facade: true, matrix: false },
-    [MODE.NIGHT]: { exposure: 0.42, background: new THREE.Color(0x050b18), environment: null, sky: false, shadow: false, facade: true, matrix: false },
+    [MODE.NIGHT]: { exposure: 0.55, background: new THREE.Color(0x050b18), environment: null, sky: false, shadow: false, facade: true, matrix: false },
     [MODE.GEOMETRY]: { exposure: 0.3, background: new THREE.Color(0x0a1016), environment: null, sky: false, shadow: false, facade: true, matrix: false },
     [MODE.MATRIX]: { exposure: 0.18, background: backgroundColor, environment: null, sky: false, shadow: false, facade: false, matrix: true }
   };
