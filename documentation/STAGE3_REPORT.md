@@ -57,6 +57,8 @@
 
 `index-stage3.html` 加载 `src/main-stage3.js`。默认 Day，HUD 显示 `STAGE 3 · DAY`；按 `M` 切换，HUD 显示 `STAGE 3 · MATRIX`。相机、建筑几何与 Stage 2 完全一致，切换不重置视角。
 
+**幕墙协调（2026-11-28 根据用户反馈调整）**：Matrix 模式下通过 `generator.setFacadeVisible(false)` 隐藏**整个幕墙 Group**，让字符流直接附着在主体表面，避免玻璃反射与金属翼片/百叶遮挡导致字符看不清；切回 Day 时 `setFacadeVisible(true)` 恢复。只改 `Group.visible`，**不修改任何部件的 `visible`、几何或材质**，因此 Day 外观逐像素完全恢复。
+
 ## 3. 实测结果
 
 测试环境：Windows + OpenCode 内置 Chromium，本地 HTTP，画布 800×696，桌面档 N=360。像素对比采用原始画布分辨率采样（缩略图会抹掉细笔画）。
@@ -65,11 +67,11 @@
 |---|---|---|
 | 页面启动 | `__burjReady = true`，无错误面板，HUD 正常（828 m / 27 / 751,208） | PASS |
 | Shader 编译 | 无 `THREE.WebGLProgram` 错误；programs 11 → 12（激活后新增 1） | PASS |
-| Day → Matrix 画面变化 | 619 个像素变化（0.11%），最大色差 372 | PASS（可见） |
-| 两个时间点变化 | 推进约 1.3 s 后 345 个像素变化 | PASS（动态） |
+| Day → Matrix 画面变化 | 17,352 个像素变化（3.12%），最大色差 473（含幕墙隐藏） | PASS（明显） |
+| 两个时间点变化 | 推进约 1.3 s 后 400 个像素变化 | PASS（动态） |
 | 换相机角度 | 字符仍渲染在新角度表面；画面整体变化 89%（换视角本身导致） | PASS |
-| Matrix → Day 恢复 | 像素变化 **0**，颜色与基线逐像素一致 | PASS |
-| 20 次切换 | 无异常；group 正确加入/移出场景 | PASS |
+| Matrix → Day 恢复 | 像素变化 **0**，颜色与基线逐像素一致；幕墙 Group 与各部件 visible 全部恢复 | PASS |
+| 20 次切换 | 无异常；叠加组与幕墙组正确切换 | PASS |
 | `getStats()` | 与 Stage 2 完全一致（751,208 / 1,149,369 / 51,440 / 21） | PASS |
 | Draw calls | Day 27 → Matrix 30（3 个叠加网格） | PASS |
 | 资源数量 | geometries 16→16；textures 6→7（图集）；programs 11→12 | PASS |
@@ -85,14 +87,14 @@
 **已实现**：真实表面字符流、程序化图集、时间 uniform 驱动、速度/相位/长度/亮度/颜色/种子/强度可配置、模式切换与 Day 完全恢复、资源所有权与幂等释放、Stage 4 采样接口（`sampleSurface`）未被修改。
 
 **未实现（本阶段范围外或可选增强）**：
-- 幕墙玻璃实例上的字符叠加（计划中标注为第二阶段增强）；
+- 幕墙玻璃实例上的字符叠加（计划中标注为第二阶段增强；当前采用 Matrix 下隐藏幕墙的方案，不再需要）；
 - 退台高度处的列相位重置（当前允许连续穿越退台，水平平台已屏蔽）；
 - bloom 后处理（计划中要求“允许关闭”，当前根本没有 bloom，等效于关闭）；
 - 粒子解构/重组（Stage 4）、Night / Geometry 模式（Stage 5）。
 
 ## 5. 已知限制
 
-- 字符流只附着在 tower/spire/podium 表面；不透明金属翼片与百叶会按真实深度遮挡字符（符合预期）。
+- 字符流只附着在 tower/spire/podium 表面；Matrix 下幕墙整体隐藏，因此看不到幕墙分格，但字符清晰可见；Day 下幕墙与分格完全恢复。
 - 叠加层增加 3 个 draw call 与透明 overdraw；低性能设备可通过 `setOptions({ intensity: 0.6, columnCount: 36, tailLength: 20 })` 降载。
 - 该浏览器环境中 `requestAnimationFrame` 不稳定，动态效果通过手动推进 `uTime` 验证；真实浏览器中的连续动画仍需用户目视确认。
 - 截图未能保存，最终艺术效果必须由用户人工验收。

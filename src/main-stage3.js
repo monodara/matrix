@@ -593,11 +593,18 @@ class App {
     this._pushCameraOutOfBuilding();
   }
 
-  /** Day / Matrix 模式切换：只切换叠加组可见性，不改建筑材质或相机 */
+  /**
+   * Day / Matrix 模式切换。
+   * Matrix 下隐藏整个幕墙组，让字符流直接附着在主体表面，避免玻璃反射与金属构件遮挡；
+   * Day 下恢复幕墙。只改 Group.visible，不改任何建筑几何、材质或部件可见性。
+   */
   _toggleMatrix() {
     if (!this.matrix || this.disposed) return;
     this.matrixMode = !this.matrixMode;
     this.matrix.setActive(this.matrixMode);
+    if (this.generator && typeof this.generator.setFacadeVisible === 'function') {
+      this.generator.setFacadeVisible(!this.matrixMode);
+    }
     setText(this.hud.mode, `STAGE 3 · ${this.matrixMode ? 'MATRIX' : 'DAY'}`);
   }
 

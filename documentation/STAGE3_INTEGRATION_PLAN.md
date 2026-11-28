@@ -149,3 +149,4 @@ Stage 2 入口（`index-stage2-test.html` / `src/main-stage2-test.js`）**保持
 - 用户于 2026-11-28 明确批准“开始”Stage 3 实现。
 - 已按计划新增 `src/matrix-atlas.js`、`src/matrix-effect.js`、`index-stage3.html`、`src/main-stage3.js`；未修改 Generator、Stage 2 入口或冻结标签。
 - 实测结论与已知限制见 `documentation/STAGE3_REPORT.md`；视觉最终效果仍需用户人工验收。
+- **实现调整**：根据用户反馈，Matrix 模式下隐藏整个幕墙 Group（`setFacadeVisible(false)`），避免玻璃与金属构件遮挡字符；Day 下恢复。原计划“保留幕墙分格”在 Matrix 模式下不再成立，Day 模式不受影响。
