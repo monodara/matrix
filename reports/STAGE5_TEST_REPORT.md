@@ -33,7 +33,7 @@
 | 检查 | 实测 | 结果 |
 |---|---|---|
 | 覆盖层显隐 | NIGHT：night opacity 1 / geo 0；GEOMETRY：night 0 / geo 1 | PASS |
-| Night 窗格 / 光带 | 12,000 个窗格点 + 11,880 段暖色水平光带 | PASS |
+| Night 窗格 / 光带 | 12,000 个贴合法线的窗格平面（InstancedMesh）+ 11,880 段暖色水平光带 | PASS |
 | 过渡中断 | MATRIX 过渡中切回 DAY，最终恢复 DAY 全部参数 | PASS |
 | Geometry 线段数 | 约 46,137 条（楼层环、竖棱、退台、裙楼 + spire LatheGeometry 塔尖） | PASS |
 | Geometry 塔尖 | 线框最高 y = 828 m，尖塔顶点数 6,183 | PASS |
@@ -68,7 +68,7 @@
 | `screenshots/stage5-03-geometry.jpg` | Geometry（Y 形技术线框） |
 | `screenshots/stage5-04-matrix.jpg` | Matrix |
 
-均为实际生成。HUD 每 0.25 s 更新，快速切换后截图文本可能滞后一帧；渲染画面为当前模式。
+均为实际生成。HUD 每 0.25 s 更新，快速切换后截图文本可能滞后一帧；渲染画面为当前模式。注意：`stage5-02-night.jpg` 为窗格平面化前的版本；本次近景修正后截图工具暂不可用，近景效果需人工目视确认。
 
 ## 7. 未运行测试（NOT_RUN）
 

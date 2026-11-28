@@ -35,39 +35,43 @@ function createNightLights(generator) {
   const sample = generator?.sampleFacade?.(12000, { seed: 91017 });
   let pointsGeometry = null;
   let pointsMaterial = null;
+  let pointsMesh = null;
 
   if (sample && sample.count > 0) {
-    const positions = new Float32Array(sample.count * 3);
-    const colors = new Float32Array(sample.count * 3);
-    for (let i = 0; i < sample.count; i++) {
-      const o = i * 3;
-      positions[o] = sample.positions[o];
-      positions[o + 1] = sample.positions[o + 1];
-      positions[o + 2] = sample.positions[o + 2];
-      const h = hash01(i + 1);
-      const lit = h > 0.42;
-      const warm = hash01(i * 3 + 7) > 0.3; // 以暖黄为主
-      const brightness = lit ? 0.9 + hash01(i * 5 + 3) * 0.5 : 0.02;
-      colors[o] = (warm ? 1.0 : 0.78) * brightness;
-      colors[o + 1] = (warm ? 0.82 : 0.9) * brightness;
-      colors[o + 2] = (warm ? 0.45 : 1.0) * brightness;
-    }
-    pointsGeometry = new THREE.BufferGeometry();
-    pointsGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    pointsGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    pointsGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 400, 0), 1200);
-    pointsMaterial = new THREE.PointsMaterial({
-      size: 16,
-      sizeAttenuation: true,
-      vertexColors: true,
+    // 用贴合幕墙法线的小平面表示窗户：近看是窗格，远看是灯光点
+    pointsGeometry = new THREE.PlaneGeometry(1.5, 3.0);
+    pointsMaterial = new THREE.MeshBasicMaterial({
       transparent: true,
       opacity: 0,
       depthWrite: false,
+      side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending
     });
-    const points = new THREE.Points(pointsGeometry, pointsMaterial);
-    points.frustumCulled = false;
-    group.add(points);
+    pointsMesh = new THREE.InstancedMesh(pointsGeometry, pointsMaterial, sample.count);
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    for (let i = 0; i < sample.count; i++) {
+      const o = i * 3;
+      const px = sample.positions[o], py = sample.positions[o + 1], pz = sample.positions[o + 2];
+      dummy.position.set(px, py, pz);
+      dummy.lookAt(px + sample.normals[o], py + sample.normals[o + 1], pz + sample.normals[o + 2]);
+      dummy.updateMatrix();
+      pointsMesh.setMatrixAt(i, dummy.matrix);
+      const h = hash01(i + 1);
+      const lit = h > 0.42;
+      const warm = hash01(i * 3 + 7) > 0.3;
+      const brightness = lit ? 0.9 + hash01(i * 5 + 3) * 0.5 : 0.02;
+      color.setRGB(
+        (warm ? 1.0 : 0.78) * brightness,
+        (warm ? 0.82 : 0.9) * brightness,
+        (warm ? 0.45 : 1.0) * brightness
+      );
+      pointsMesh.setColorAt(i, color);
+    }
+    pointsMesh.instanceMatrix.needsUpdate = true;
+    if (pointsMesh.instanceColor) pointsMesh.instanceColor.needsUpdate = true;
+    pointsMesh.frustumCulled = false;
+    group.add(pointsMesh);
   }
 
   // 水平光带：退台高度 + 机电层高度，沿真实截面生成暖黄环线
@@ -111,6 +115,7 @@ function createNightLights(generator) {
       if (ribbonMaterial) ribbonMaterial.opacity = o;
     },
     dispose() {
+      if (pointsMesh) pointsMesh.dispose();
       if (pointsGeometry) pointsGeometry.dispose();
       if (pointsMaterial) pointsMaterial.dispose();
       if (ribbonGeometry) ribbonGeometry.dispose();
