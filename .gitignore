@@ -54,3 +54,6 @@ coverage/
 dist/
 build/
 *.zip
+
+# ---- user uploads / screenshots ----
+*.png
