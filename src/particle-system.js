@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { createRng } from './config.js';
+import { createDissolveController, releaseThreshold } from './dissolve-material.js';
 import {
   CATEGORY,
   CATEGORY_COUNT,
@@ -48,11 +49,13 @@ const VERTEX_SHADER = /* glsl */ `
 
   varying float vCategory;
   varying float vAlpha;
+  varying float vLocal;
 
   void main() {
-    float p = clamp(uProgress, 0.0, 1.0);
-    float ease = p * p * (3.0 - 2.0 * p);
-    float activity = smoothstep(0.0, 0.15, p);
+    // 4B：建筑片元与粒子共用 aRelease 阈值，保证局部消失与粒子释放严格同步
+    float local = clamp((uProgress - aRelease) / max(0.001, 1.0 - aRelease), 0.0, 1.0);
+    float ease = local * local * (3.0 - 2.0 * local);
+    float activity = smoothstep(0.0, 0.15, local);
 
     // aDelay 只驱动漂浮相位，不影响扩散进度，保证所有粒子同步
     float phase = aDelay * 6.28318530718 + aSpin * 1.7;
@@ -69,6 +72,7 @@ const VERTEX_SHADER = /* glsl */ `
     float size = uPointSize * uPixelRatio * (800.0 / max(1.0, -mv.z));
     gl_PointSize = clamp(size, 1.0, 64.0);
 
+    vLocal = local;
     vCategory = aCategory;
     vAlpha = mix(0.45, 1.0, ease);
   }
@@ -82,6 +86,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
   varying float vCategory;
   varying float vAlpha;
+  varying float vLocal;
 
   vec3 palette(float k) {
     if (k < 0.5) return vec3(0.36, 0.78, 1.00); // tower
@@ -96,6 +101,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
+    if (vLocal <= 0.0) discard; // 建筑尚未溶解的区域不显示粒子
     vec2 uv = gl_PointCoord - 0.5;
     float d = length(uv);
     if (d > 0.5) discard;
@@ -261,6 +267,7 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
   const qualityName = options.quality || 'mid';
   const total = Math.max(1000, Math.floor(options.particleCount || DEFAULT_QUALITY[qualityName] || DEFAULT_QUALITY.mid));
   const seed = Number.isFinite(options.seed) ? options.seed : 20100104;
+  const totalHeight = Number(generator?.data?.totalHeight || 828);
   const counts = allocateCounts(total, WEIGHTS, MIN_QUOTAS, MAX_RATIOS);
 
   let maxPointSize = 64;
@@ -309,6 +316,7 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
   let material = null;
   let geometry = null;
   let points = null;
+  const dissolve = createDissolveController({ scene, generator, renderer });
 
   function fillScatter() {
     for (let i = 0; i < total; i++) {
@@ -323,7 +331,11 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
       // delay / spin 只影响漂浮相位；扩散进度始终同步
       sink.delay[i] = (idx & 0xffff) / 0xffff;
       sink.spin[i] = ((idx >>> 8) & 0xffff) / 0xffff;
-      sink.release[i] = 0; // 4A 未实现建筑溶解；4B 将用真实阈值覆盖
+      // 4B：与建筑 Dissolve Shader 共用同一阈值函数（世界坐标 + 3D 噪声）
+      sink.release[i] = releaseThreshold(
+        [sink.position[i * 3], sink.position[i * 3 + 1], sink.position[i * 3 + 2]],
+        totalHeight
+      );
     }
   }
 
@@ -365,6 +377,7 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
     if (!t) return false;
     state = t.state;
     target = t.target;
+    if (t.state === STATE.DISINTEGRATING) dissolve.beginShadowless();
     if (points) points.visible = true;
     return true;
   }
@@ -478,16 +491,20 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
 
     update(dt) {
       if (disposed) return;
-      uniforms.uTime.value += Math.min(Math.max(dt || 0, 0), 0.05);
+      const d = Math.min(Math.max(dt || 0, 0), 0.05);
+      uniforms.uTime.value += d;
       if (!ready) return;
       if (Math.abs(progress - target) > 1e-5) {
         const speed = 1 / 2.2; // 完整演出约 2.2 秒
-        const step = Math.min(Math.abs(target - progress), speed * Math.min(dt || 0, 0.05));
+        const step = Math.min(Math.abs(target - progress), speed * d);
         progress += Math.sign(target - progress) * step;
         uniforms.uProgress.value = progress;
+        // 建筑溶解与粒子释放使用同一 progress 和同一 aRelease 阈值
+        dissolve.setDissolve(progress);
       }
       // 进度到达端点后无条件结算状态（否则最后一帧 state 会停留在过渡态）
       state = settleState(state, progress);
+      if (state === STATE.INTACT && dissolve.applied) dissolve.reset();
     },
 
     disintegrate() { return applyTransition(ACTION.DISINTEGRATE); },
@@ -501,8 +518,31 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
       progress = Math.max(0, Math.min(1, Number(value) || 0));
       target = progress;
       uniforms.uProgress.value = progress;
+      if (progress > 0) {
+        dissolve.beginShadowless();
+        dissolve.setDissolve(progress);
+      } else {
+        dissolve.reset();
+      }
       state = progress >= 1 ? STATE.PARTICLES : progress <= 0 ? STATE.INTACT : state;
       points.visible = true;
+    },
+
+    getProgress() { return progress; },
+
+    /** 4B：缓冲区粒子数固定，档位通过视觉参数调节（粒子数在 4A 初始化时确定） */
+    setQuality(level) {
+      if (disposed) return;
+      const presets = {
+        low: { pointSize: 3.5, drift: 3, spread: 50 },
+        mid: { pointSize: 5, drift: 6, spread: 75 },
+        high: { pointSize: 7, drift: 9, spread: 100 }
+      };
+      const p = presets[level];
+      if (!p) return;
+      uniforms.uPointSize.value = Math.min(maxPointSize, p.pointSize);
+      uniforms.uDrift.value = p.drift;
+      uniforms.uSpread.value = p.spread;
     },
 
     /** 调试视图：'building' | 'particles' | 'both' | 'scattered' */
@@ -555,6 +595,7 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
       if (points && points.parent) points.parent.remove(points);
       if (geometry) geometry.dispose();
       if (material) material.dispose();
+      dissolve.dispose();
       points = null;
       geometry = null;
       material = null;

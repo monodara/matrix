@@ -9,7 +9,8 @@
 - **Stage 2.1**：热修复（`ebdacc9`）——修复 `sampleSurface` 缓存冲突、恢复 `getFloorLevels()`、补齐 `getStats()` 兼容字段、`getTiers()` 拷贝 `ringYs`；随后更新文档与文案、健壮性修正。
 - **Stage 3**：Matrix 表面字符流——核心已实现并实测，视觉效果待人工验收；入口 `index-stage3.html`，报告见 `documentation/STAGE3_REPORT.md`。
 - **Stage 4A**：粒子基础引擎——已实现并实测，等待人工视觉验收；入口 `index-stage4.html`（`?quality=low|mid|high`），报告见 `documentation/STAGE4A_REPORT.md` 与 `reports/STAGE4A_TEST_REPORT.md`。
-- **Stage 4B / 4C**：空间解构与 Matrix 融合——计划已深化，未批准、未实现；见 `documentation/STAGE4_INTEGRATION_PLAN.md`。
+- **Stage 4B**：空间解构与重组——已实现并实测，等待人工视觉验收；报告见 `documentation/STAGE4B_REPORT.md`。
+- **Stage 4C**：Matrix 融合——计划已深化，未批准、未实现；见 `documentation/STAGE4_INTEGRATION_PLAN.md`。
 
 ## 运行
 
