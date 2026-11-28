@@ -97,6 +97,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uOpacity;
   uniform float uColorByCategory;
   uniform float uCategoryFilter;
+  uniform float uHideFacade;
 
   varying float vCategory;
   varying float vAlpha;
@@ -115,6 +116,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
+    // 4C：Matrix 模式下幕墙整体隐藏，对应类别粒子也不应无故变可见
+    if (uHideFacade > 0.5 && vCategory >= 3.0 && vCategory <= 6.0) discard;
     if (vLocal <= 0.0) discard; // 建筑尚未溶解的区域不显示粒子
     vec2 uv = gl_PointCoord - 0.5;
     float d = length(uv);
@@ -277,7 +280,7 @@ function sampleInstanced(mesh, count, seed, category, sink) {
  * 创建 Stage 4A 粒子系统。
  * @param {object} ctx {scene, generator, renderer, options}
  */
-export function createParticleSystem({ scene, generator, renderer, options = {} }) {
+export function createParticleSystem({ scene, generator, renderer, matrix = null, options = {} }) {
   const qualityName = options.quality || 'mid';
   const total = Math.max(1000, Math.floor(options.particleCount || DEFAULT_QUALITY[qualityName] || DEFAULT_QUALITY.mid));
   const seed = Number.isFinite(options.seed) ? options.seed : 20100104;
@@ -328,13 +331,15 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
     uColor: { value: new THREE.Color(0x39ff6a) },
     uOpacity: { value: 0.85 },
     uColorByCategory: { value: 0 },
-    uCategoryFilter: { value: -1 }
+    uCategoryFilter: { value: -1 },
+    uHideFacade: { value: 0 }
   };
 
   let material = null;
   let geometry = null;
   let points = null;
   const dissolve = createDissolveController({ scene, generator, renderer });
+  const matrixEffect = matrix;
 
   function fillScatter() {
     for (let i = 0; i < total; i++) {
@@ -522,6 +527,9 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
         uniforms.uProgress.value = progress;
         // 建筑溶解与粒子释放使用同一 progress 和同一 aRelease 阈值
         dissolve.setDissolve(progress);
+        // 4C：Matrix 激活时字符随同一进度消失；幕墙类别粒子保持隐藏
+        uniforms.uHideFacade.value = matrixEffect && matrixEffect.active ? 1 : 0;
+        if (matrixEffect && matrixEffect.active) matrixEffect.setDissolve(progress);
       }
       // 进度到达端点后无条件结算状态（否则最后一帧 state 会停留在过渡态）
       state = settleState(state, progress);
@@ -539,6 +547,8 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
       progress = Math.max(0, Math.min(1, Number(value) || 0));
       target = progress;
       uniforms.uProgress.value = progress;
+      uniforms.uHideFacade.value = matrixEffect && matrixEffect.active ? 1 : 0;
+      if (matrixEffect && matrixEffect.active) matrixEffect.setDissolve(progress);
       if (progress > 0) {
         dissolve.beginShadowless();
         dissolve.setDissolve(progress);

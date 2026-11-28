@@ -53,7 +53,7 @@ export function releaseThreshold(worldPos, totalHeight = 828) {
   return Math.max(0, Math.min(1, v));
 }
 
-const NOISE_GLSL = /* glsl */ `
+export const NOISE_GLSL = /* glsl */ `
   float s4b_hash31(vec3 p) {
     p = fract(p * 0.1031);
     p += dot(p, p.yzx + 33.33);

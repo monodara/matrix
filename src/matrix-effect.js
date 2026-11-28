@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { createAtlas } from './matrix-atlas.js';
+import { NOISE_GLSL } from './dissolve-material.js';
 
 /** 默认参数；全部可通过 setOptions() 覆盖 */
 export const MATRIX_DEFAULTS = Object.freeze({
@@ -61,6 +62,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uSeed;
   uniform float uSpan;
   uniform float uNormalGate;
+  uniform float uDissolve;
+  uniform float uTotalHeight;
   uniform vec3 uColor;
   uniform sampler2D uAtlas;
   uniform vec2 uAtlasGrid;
@@ -69,6 +72,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec3 vNormalW;
   varying vec2 vUv;
+
+  ${NOISE_GLSL}
 
   float hash11(float p) {
     p = fract(p * 0.1031);
@@ -84,6 +89,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
+    // 4C：字符随建筑同步溶解；外移副本回退 0.25 m 还原原表面坐标
+    if (uDissolve > s4b_release(vWorldPos - vNormalW * 0.25, uTotalHeight)) discard;
     // 水平面（退台平台、屋面、裙楼顶面）不绘制字符
     if (abs(vNormalW.y) > uNormalGate) discard;
 
@@ -182,6 +189,8 @@ export function createMatrixEffect({ scene, generator, options = {} }) {
     uSeed: { value: cfg.seed },
     uSpan: { value: cfg.span },
     uNormalGate: { value: cfg.normalGate },
+    uDissolve: { value: 0 },
+    uTotalHeight: { value: Number(generator?.data?.totalHeight || 828) },
     uColor: { value: new THREE.Color(cfg.color) },
     uAtlas: { value: atlas.texture },
     uAtlasGrid: { value: new THREE.Vector2(atlas.cols, atlas.rows) },
@@ -264,6 +273,12 @@ export function createMatrixEffect({ scene, generator, options = {} }) {
       if (Number.isFinite(patch.span)) uniforms.uSpan.value = patch.span;
       if (Number.isFinite(patch.normalGate)) uniforms.uNormalGate.value = patch.normalGate;
       if (Number.isFinite(patch.color)) uniforms.uColor.value.set(patch.color);
+    },
+
+    /** 4C：与建筑共用的溶解进度，驱动字符随建筑局部消失 */
+    setDissolve(value) {
+      if (disposed) return;
+      uniforms.uDissolve.value = Math.max(0, Math.min(1, Number(value) || 0));
     },
 
     /** 幂等释放；只释放模块自有的材质与图集，不碰建筑几何 */

@@ -98,7 +98,8 @@ class App {
     this._onKeyDown = (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (k === 'm') this._toggleMatrix();
+      // 4C：演出期间锁定模式切换，避免与溶解/粒子争抢材质与可见性
+      if (k === 'm' && this.particles?.state === 'INTACT') this._toggleMatrix();
       if (k === 'p') this.particles?.toggle();
       if (k === 'r') this.particles?.reassemble();
       if (k === 'c') this.particles?.cancel();
@@ -156,6 +157,7 @@ class App {
       scene: this.scene,
       generator: this.generator,
       renderer: this.renderer,
+      matrix: this.matrix,
       options: { quality, seed: CONFIG.seed }
     });
     window.__burjParticles = this.particles;
