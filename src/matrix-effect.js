@@ -16,7 +16,7 @@ export const MATRIX_DEFAULTS = Object.freeze({
   speed: 18,             // 纵向流速（m/s）
   columnCount: 112,      // 周向列数（覆盖更均匀）
   rowHeightMeters: 4.8,  // 字符行高（约 1.3 层，兼顾可读性与柱列密度）
-  tailLength: 120,       // 尾迹行数（约 576 m，覆盖到建筑底部）
+  tailLength: 180,       // 尾迹行数（约 864 m，超过全楼高度，保证字符不断档）
   brightness: 1.5,
   intensity: 1.7,
   color: 0x39ff88,
@@ -100,11 +100,12 @@ const FRAGMENT_SHADER = /* glsl */ `
     float speed = uSpeed * mix(0.55, 1.65, colSeed);
     float phase = hash11(col * 3.11 + uSeed * 0.029) * uSpan;
 
-    // 向下的“亮头”与上方渐暗尾迹
+    // 亮头上下都延伸尾迹（上方更亮），保证每列始终覆盖整栋楼、字符不断档
     float headY = mod(phase - uTime * speed, uSpan);
-    float dist = headY - vWorldPos.y;
+    float signedDist = vWorldPos.y - headY;
+    float dist = abs(signedDist);
     float tailMeters = uTail * uRowHeight;
-    if (dist < 0.0 || dist > tailMeters) discard;
+    if (dist > tailMeters) discard;
 
     float t = dist / tailMeters;
     // 亮头 → 渐暗尾迹：比指数衰减更平缓，保证尾迹可读但仍有层次
@@ -123,7 +124,8 @@ const FRAGMENT_SHADER = /* glsl */ `
     float glyph = texture2D(uAtlas, atlasUv).r;
 
     float flick = 1.0 - uFlicker * hash21(vec2(col * 0.31 + floor(uTime * 6.0), rowIndex));
-    float alpha = glyph * glow * uIntensity * flick;
+    float dirBoost = signedDist > 0.0 ? 1.0 : 0.7; // 上方尾迹更亮，保留流动方向感
+    float alpha = glyph * glow * uIntensity * flick * dirBoost;
     if (alpha < 0.004) discard;
 
     vec3 rgb = uColor * uBrightness * (0.45 + 0.55 * glow);
