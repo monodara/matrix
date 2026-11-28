@@ -1,0 +1,237 @@
+/**
+ * src/mode-controller.js
+ * Stage 5：Day / Night / Geometry / Matrix 四模式统一控制器
+ *
+ * 共享建筑几何与相机；切换不重建建筑、不重置视角。
+ * 环境参数平滑插值，可中断；覆盖层（窗格灯光 / 技术线框 / Matrix 字符流）按模式显隐。
+ */
+
+import * as THREE from 'three';
+
+export const MODE = Object.freeze({
+  DAY: 'DAY',
+  NIGHT: 'NIGHT',
+  GEOMETRY: 'GEOMETRY',
+  MATRIX: 'MATRIX'
+});
+
+export const MODE_LABEL = Object.freeze({
+  [MODE.DAY]: 'STAGE 5 · DAY',
+  [MODE.NIGHT]: 'STAGE 5 · NIGHT',
+  [MODE.GEOMETRY]: 'STAGE 5 · GEOMETRY',
+  [MODE.MATRIX]: 'STAGE 5 · MATRIX'
+});
+
+/** 简单确定性 hash */
+function hash01(n) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/** Night：用幕墙采样点生成程序化窗格灯光 */
+function createNightLights(generator) {
+  const group = new THREE.Group();
+  group.name = 'stage5-night-lights';
+  const sample = generator?.sampleFacade?.(2800, { seed: 91017 });
+  if (!sample || sample.count === 0) return { group, dispose() {} };
+
+  const positions = new Float32Array(sample.count * 3);
+  const colors = new Float32Array(sample.count * 3);
+  for (let i = 0; i < sample.count; i++) {
+    const o = i * 3;
+    positions[o] = sample.positions[o];
+    positions[o + 1] = sample.positions[o + 1];
+    positions[o + 2] = sample.positions[o + 2];
+    const h = hash01(i + 1);
+    const lit = h > 0.55;
+    const warm = hash01(i * 3 + 7) > 0.45;
+    const brightness = lit ? 1.0 + hash01(i * 5 + 3) * 0.6 : 0.03;
+    colors[o] = (warm ? 1.0 : 0.72) * brightness;
+    colors[o + 1] = (warm ? 0.78 : 0.88) * brightness;
+    colors[o + 2] = (warm ? 0.42 : 1.0) * brightness;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 400, 0), 1200);
+  const material = new THREE.PointsMaterial({
+    size: 14,
+    sizeAttenuation: true,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+  const points = new THREE.Points(geometry, material);
+  points.frustumCulled = false;
+  group.add(points);
+  return {
+    group,
+    setOpacity(v) { material.opacity = Math.max(0, Math.min(1, v)); },
+    dispose() { geometry.dispose(); material.dispose(); }
+  };
+}
+
+/** Geometry：从真实 tier/截面生成 Y 形轮廓与竖直棱线 */
+function createGeometryLines(generator) {
+  const group = new THREE.Group();
+  group.name = 'stage5-geometry-lines';
+  const material = new THREE.LineBasicMaterial({
+    color: 0x5fe6ff,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const positions = [];
+  const tiers = generator?.getTiers?.() || [];
+  const rings = [];
+
+  // 截面环：遍历每个 tier 的 ringYs，每 2 层取一个，覆盖楼层与退台
+  for (const tier of tiers) {
+    const ys = tier.ringYs && tier.ringYs.length ? tier.ringYs : [tier.y1];
+    for (let yi = 0; yi < ys.length; yi += 2) {
+      const y = ys[yi];
+      const profile = generator?.getProfileAt?.(y);
+      if (!profile || !profile.points) continue;
+      const pts = profile.points;
+      rings.push({ pts, y });
+      const n = pts.length / 2;
+      const stride = Math.max(1, Math.floor(n / 90));
+      for (let i = 0; i < n; i += stride) {
+        const j = (i + stride) % n;
+        positions.push(pts[i * 2], y, pts[i * 2 + 1], pts[j * 2], y, pts[j * 2 + 1]);
+      }
+    }
+  }
+
+  // 竖直棱线：连接相邻截面环的对应角点
+  if (rings.length >= 2) {
+    const m = Math.min(rings[0].pts.length, rings[rings.length - 1].pts.length) / 2;
+    const stride = Math.max(1, Math.floor(m / 24));
+    for (let i = 0; i < m; i += stride) {
+      for (let r = 0; r < rings.length - 1; r++) {
+        const a = rings[r], b = rings[r + 1];
+        if (i * 2 + 1 >= a.pts.length || i * 2 + 1 >= b.pts.length) continue;
+        positions.push(a.pts[i * 2], a.y, a.pts[i * 2 + 1]);
+        positions.push(b.pts[i * 2], b.y, b.pts[i * 2 + 1]);
+      }
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 414, 0), 1000);
+  const lines = new THREE.LineSegments(geometry, material);
+  lines.frustumCulled = false;
+  group.add(lines);
+  return {
+    group,
+    setOpacity(v) { material.opacity = Math.max(0, Math.min(1, v)); },
+    dispose() { geometry.dispose(); material.dispose(); }
+  };
+}
+
+/**
+ * 创建四模式控制器。
+ * @param {object} ctx {scene, generator, renderer, matrix}
+ */
+export function createModeController({ scene, generator, renderer, matrix }) {
+  const sky = scene?.getObjectByName?.('sky') || null;
+  const sun = scene?.getObjectByName?.('sun') || null;
+  const base = {
+    exposure: renderer.toneMappingExposure,
+    background: scene.background,
+    environment: scene.environment,
+    skyVisible: sky ? sky.visible : true,
+    sunShadow: sun ? sun.castShadow : true
+  };
+  const backgroundColor = new THREE.Color(0x020806);
+
+  const nightLights = createNightLights(generator);
+  const geometryLines = createGeometryLines(generator);
+  scene.add(nightLights.group, geometryLines.group);
+
+  const PRESETS = {
+    [MODE.DAY]: { exposure: base.exposure, background: base.background, environment: base.environment, sky: base.skyVisible, shadow: base.sunShadow, facade: true, matrix: false },
+    [MODE.NIGHT]: { exposure: 0.35, background: new THREE.Color(0x050b18), environment: null, sky: false, shadow: false, facade: true, matrix: false },
+    [MODE.GEOMETRY]: { exposure: 0.3, background: new THREE.Color(0x0a1016), environment: null, sky: false, shadow: false, facade: true, matrix: false },
+    [MODE.MATRIX]: { exposure: 0.18, background: backgroundColor, environment: null, sky: false, shadow: false, facade: false, matrix: true }
+  };
+
+  let current = MODE.DAY;
+  let from = { ...base, background: base.background ? base.background.clone() : null };
+  let to = { ...PRESETS[MODE.DAY] };
+  let transition = 1;
+  let disposed = false;
+
+  function snapshot() {
+    return {
+      exposure: renderer.toneMappingExposure,
+      background: scene.background ? scene.background.clone() : null,
+      environment: scene.environment,
+      skyVisible: sky ? sky.visible : true,
+      sunShadow: sun ? sun.castShadow : true,
+      facade: generator?._facadeGroup?.visible ?? true
+    };
+  }
+
+  function apply(p, t) {
+    renderer.toneMappingExposure = from.exposure + (p.exposure - from.exposure) * t;
+    if (p.background && from.background) {
+      scene.background = from.background.clone().lerp(p.background, t);
+    } else if (t >= 0.5) {
+      scene.background = p.background;
+    }
+    const half = t >= 0.5;
+    scene.environment = half ? p.environment : from.environment;
+    if (sky) sky.visible = half ? p.sky : from.skyVisible;
+    if (sun) sun.castShadow = half ? p.shadow : from.sunShadow;
+    if (generator && typeof generator.setFacadeVisible === 'function') {
+      generator.setFacadeVisible(half ? p.facade : from.facade);
+    }
+    if (matrix) {
+      matrix.setActive(half ? p.matrix : from.matrix);
+      if (half && p.matrix) matrix.setDissolve(0);
+    }
+    nightLights.setOpacity(current === MODE.NIGHT ? t : (fromNight ? 1 - t : 0));
+    geometryLines.setOpacity(current === MODE.GEOMETRY ? t : (fromGeometry ? 1 - t : 0));
+  }
+
+  let fromNight = false;
+  let fromGeometry = false;
+
+  const api = {
+    get mode() { return current; },
+    get transitioning() { return transition < 1; },
+
+    /** 切换模式；中途再次调用会从当前插值状态反向，不跳变 */
+    setMode(next) {
+      if (disposed || !PRESETS[next] || next === current) return false;
+      from = snapshot();
+      from.matrix = !!(matrix && matrix.active);
+      fromNight = current === MODE.NIGHT;
+      fromGeometry = current === MODE.GEOMETRY;
+      current = next;
+      to = PRESETS[next];
+      transition = 0;
+      return true;
+    },
+
+    update(dt) {
+      if (disposed || transition >= 1) return;
+      transition = Math.min(1, transition + Math.min(Math.max(dt || 0, 0), 0.05) / 1.2);
+      apply(to, transition);
+    },
+
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      scene.remove(nightLights.group, geometryLines.group);
+      nightLights.dispose();
+      geometryLines.dispose();
+    }
+  };
+
+  return api;
+}

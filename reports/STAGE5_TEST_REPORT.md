@@ -1,0 +1,82 @@
+# Stage 5 测试报告
+
+> 日期：2026-11-28
+> 环境：Windows + OpenCode 内置 Chromium，本地 HTTP，800×696，DPR 1。
+> 原则：未运行标记 NOT_RUN，不伪造数据。
+
+## 1. 静态检查
+
+| 项 | 结果 |
+|---|---|
+| `node --check src/mode-controller.js` / `src/main-stage5.js` | PASS |
+| `git diff --check` | PASS |
+
+## 2. 浏览器启动
+
+| 入口 | 结果 |
+|---|---|
+| `index-stage5.html` | `__burjReady=true`，无错误面板，粒子 60,000 准备完成 |
+| 控制台 | 无 error / warning |
+
+## 3. 四模式切换
+
+| 模式 | 曝光 | 背景 | 天空 | 阴影 | 幕墙 | Matrix |
+|---|---|---|---|---|---|---|
+| DAY | 0.55 | null | 是 | 是 | 可见 | 关 |
+| NIGHT | 0.35 | `050b18` | 否 | 否 | 可见 | 关 |
+| GEOMETRY | 0.3 | `0a1016` | 否 | 否 | 可见 | 关 |
+| MATRIX | 0.18 | `020806` | 否 | 否 | 隐藏 | 开 |
+| 回到 DAY | 0.55 | null | 是 | 是 | 可见 | 关 |
+
+相机位置四模式切换前后完全一致：**PASS**。
+
+| 检查 | 实测 | 结果 |
+|---|---|---|
+| 覆盖层显隐 | NIGHT：night opacity 1 / geo 0；GEOMETRY：night 0 / geo 1 | PASS |
+| 过渡中断 | MATRIX 过渡中切回 DAY，最终恢复 DAY 全部参数 | PASS |
+| Geometry 线段数 | 约 12,630 条（来自真实 tier / profile） | PASS |
+
+## 4. 演出协调
+
+| 检查 | 实测 | 结果 |
+|---|---|---|
+| MATRIX 下解构 | 演出全程 `matrix.active=true` | PASS |
+| 演出期间模式锁定 | 派发 `1` 键后模式仍为 MATRIX，`state=PARTICLES` | PASS |
+| 重组后 | `mode=MATRIX`、`matrix.active=true`、`state=INTACT` | PASS |
+
+## 5. 生命周期与回归
+
+| 检查 | 实测 | 结果 |
+|---|---|---|
+| 20 次模式切换 + 演出 | geometries 18→18，textures 6→6，`err=null` | PASS |
+| `dispose()` 幂等 | 两次无异常 | PASS |
+| Stage 2 入口 | 正常启动，751,208 三角形 | PASS |
+| Stage 3 入口 | 正常启动 | PASS |
+| Stage 4 入口 | 正常启动 | PASS |
+| Stage 5 入口 | 正常启动 | PASS |
+| Generator / 冻结基线 | 未修改 | PASS |
+
+## 6. 截图
+
+| 文件 | 内容 |
+|---|---|
+| `screenshots/stage5-01-day.jpg` | Day |
+| `screenshots/stage5-02-night.jpg` | Night（受控窗格灯光） |
+| `screenshots/stage5-03-geometry.jpg` | Geometry（Y 形技术线框） |
+| `screenshots/stage5-04-matrix.jpg` | Matrix |
+
+均为实际生成。HUD 每 0.25 s 更新，快速切换后截图文本可能滞后一帧；渲染画面为当前模式。
+
+## 7. 未运行测试（NOT_RUN）
+
+| 项 | 原因 |
+|---|---|
+| 标准化 FPS / GPU 时间 | 未做正式基准，不伪造 |
+| Firefox / Safari / 真实移动设备 | 环境仅 Chromium |
+| WebGL 上下文丢失恢复 | 需主动 GPU 重置，本环境不稳定 |
+| Night/Geometry 专属粒子演出视觉 | 未在本阶段范围 |
+| 逐楼层全量线框 | 采用每 2 层取环以控制线段数 |
+
+## 8. 结论
+
+Stage 5 四模式整合范围内测试通过；等待人工视觉验收。

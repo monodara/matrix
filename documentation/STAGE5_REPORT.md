@@ -1,0 +1,80 @@
+# Stage 5 实现报告：四模式整合与演出
+
+> 日期：2026-11-28
+> 状态：**已实现并完成浏览器实测，等待人工视觉验收**
+> 计划：`documentation/STAGE5_INTEGRATION_PLAN.md`
+
+## 1. 文件清单
+
+| 文件 | 类型 | 说明 |
+|---|---|---|
+| `src/mode-controller.js` | 新增 | 四模式状态机、环境平滑插值、Night 窗格灯光、Geometry 技术线框覆盖层 |
+| `src/main-stage5.js` | 新增 | Stage 4 主程序副本 + 模式控制器接入、数字键切换、演出锁定 |
+| `index-stage5.html` | 新增 | Stage 5 入口（1 DAY / 2 NIGHT / 3 GEOMETRY / 4 MATRIX） |
+| `documentation/STAGE5_INTEGRATION_PLAN.md` | 新增 | 计划 |
+| `documentation/STAGE5_REPORT.md` | 新增 | 本报告 |
+| `reports/STAGE5_TEST_REPORT.md` | 新增 | 测试报告 |
+| `screenshots/stage5-01..04.jpg` | 新增 | 四模式截图 |
+
+**未修改**：Generator、Stage 2/3/4 入口、冻结标签。
+
+## 2. 操作
+
+| 键 | 功能 |
+|---|---|
+| `1` / `2` / `3` / `4` | Day / Night / Geometry / Matrix |
+| `M` | 在 Matrix 与 Day 间切换 |
+| `P` / `R` / `C` | 解构 / 重组 / 取消（演出期间锁定模式切换） |
+| 拖动 / 滚轮 | 旋转 / 缩放（四模式共享相机，切换不重置视角） |
+
+控制台：`window.__burjModes`（模式控制器）、`window.__burjParticles`（粒子）、`window.__burjApp`。
+
+## 3. 实现要点
+
+### 3.1 统一模式控制器
+
+- 在 `init()` 时保存 Day 基准（曝光、背景、环境反射、天空、阴影、幕墙可见性）。
+- 四模式预设：`DAY 0.55 / 天空 / 阴影 / 幕墙可见`；`NIGHT 0.35 / 深蓝背景 / 无天空阴影`；`GEOMETRY 0.3 / 深灰背景`；`MATRIX 0.18 / 近黑 / 幕墙隐藏 + 字符流`。
+- 切换用单一过渡进度（1.2 s），曝光与背景颜色平滑插值；天空/反射/阴影/幕墙在过渡中点切换。
+- 中途再次切换会从当前插值状态反向，不跳变。实测 MATRIX 过渡中切回 DAY 正确恢复。
+
+### 3.2 Night 窗格灯光
+
+- 用 `sampleFacade(2800, {seed})` 采样幕墙面板，确定性 hash 决定亮灭（约 45% 亮）、色温（暖黄/冷白）与亮度。
+- 单个 `THREE.Points`，Additive 混合，不修改 Generator 或共享材质。
+- 夜间建筑保留微弱轮廓，窗格灯光受控、不整栋均匀发光。
+
+### 3.3 Geometry 技术线框
+
+- 用 `getTiers()` / `getProfileAt()` 从真实截面生成 Y 形轮廓环（每 2 层取一环）、竖直棱线与退台边缘，共约 12,630 条线段。
+- 青色 `THREE.LineSegments`，真实 3D，随相机旋转。
+
+### 3.4 Matrix 与粒子协调
+
+- MATRIX 激活时复用 Stage 3 字符流；4C 的“Matrix 下直接解构”保留。
+- 演出期间模式切换锁定；结束或 cancel 后恢复。
+- 模式控制器只通过 matrix / particles 的公共 API 协调，不直接修改其私有资源。
+
+## 4. 实测摘要
+
+- 四模式环境状态按预设切换并可完整恢复 Day；相机位置不变。
+- Night 覆盖层 opacity 1、Geometry 覆盖层 opacity 0（切换模式时互换），无残留。
+- 演出期间按模式键无效；重组后 Matrix 仍激活。
+- 20 次模式切换 + 演出循环：geometries 18→18、textures 6→6；`dispose()` 幂等无异常。
+- 控制台无错误/警告；Stage 2 / 3 / 4 / 5 入口均正常启动（751,208 三角形）。
+
+## 5. 已知限制
+
+1. Night 窗格灯光为采样点近似，非真实窗格逐格建模；点尺寸受硬件上限约束。
+2. Geometry 线框按每 2 层取环，非全楼层逐层线框（控制线段数量）。
+3. 模式过渡中天空/环境反射为离散切换（不是视觉渐变），仅曝光与背景颜色插值。
+4. 标准化 FPS、长时性能与多设备未测。
+5. Stage 5 未实现 Night/Geometry 模式下的粒子演出专属视觉（解构沿用 Day/Matrix 流程）。
+
+## 6. 回退
+
+不加载 `index-stage5.html` 即回到 Stage 4；`git revert` Stage 5 提交。
+
+## 7. 结论
+
+Stage 5 四模式共享建筑与相机、平滑可中断切换已实现；等待人工视觉验收。
