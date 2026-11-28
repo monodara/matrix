@@ -594,7 +594,8 @@ export class BurjKhalifaGenerator {
     this.data = null;
     this.profile = null;
     this._geometries = [];
-    this._surfaceCache = null;
+    this._ringCache = null;      // 构建阶段的截面环缓存（仅 generate 期间使用）
+    this._surfaceCache = null;   // sampleSurface 的三角形面积表缓存（按需构建）
     this._facadeSource = null;
     this._facadeSampleCache = null;
     this._facadeMeshes = null;
@@ -859,12 +860,12 @@ export class BurjKhalifaGenerator {
     this._floorNoise = new Float32Array(p.floorCount + 1);
     for (let f = 0; f <= p.floorCount; f++) this._floorNoise[f] = rng();
 
-    this._surfaceCache = tiers.map((t) => t.ringYs.map((y) => this._ringAt(t, y)));
+    this._ringCache = tiers.map((t) => t.ringYs.map((y) => this._ringAt(t, y)));
     this._baseWingLengths = tiers[0].wingLengths.slice();
 
     // 1) 外墙：逐楼层带
     tiers.forEach((tier, ti) => {
-      const rings = this._surfaceCache[ti];
+      const rings = this._ringCache[ti];
       const isCrown = tier.kind === 'crown';
       for (let k = 0; k < rings.length - 1; k++) {
         const r0 = rings[k];
@@ -919,9 +920,9 @@ export class BurjKhalifaGenerator {
 
     // 2) 退台平台：相邻 tier 交界处的环形带
     for (let ti = 0; ti < tiers.length - 1; ti++) {
-      const lowerRings = this._surfaceCache[ti];
+      const lowerRings = this._ringCache[ti];
       const lower = lowerRings[lowerRings.length - 1];
-      const upper = this._surfaceCache[ti + 1][0];
+      const upper = this._ringCache[ti + 1][0];
       if (Math.abs(lower.y - upper.y) > 1e-3) continue;
       const y = lower.y;
       const floor = tiers[ti].kind === 'body' ? tiers[ti].floor1 : -1;
@@ -948,7 +949,7 @@ export class BurjKhalifaGenerator {
     }
 
     // 3) 塔冠顶盖（尖塔底座落在此面上）
-    const lastRings = this._surfaceCache[tiers.length - 1];
+    const lastRings = this._ringCache[tiers.length - 1];
     const top = lastRings[lastRings.length - 1];
     const center = acc.addVertex(0, top.y, 0, 0, 1, 0, 0, 0, 1, 1, 1, -1);
     const capBase = acc.vertexCount;
@@ -1508,7 +1509,7 @@ export class BurjKhalifaGenerator {
     const tierInfo = [];
 
     tiers.forEach((tier, ti) => {
-      const rings = this._surfaceCache[ti];
+      const rings = this._ringCache[ti];
       if (!rings || rings.length < 2) return;
       const isCrown = tier.kind === 'crown';
       const bw = (isCrown ? F.crownBayWidth : F.bayWidth) / detail;
@@ -1561,9 +1562,9 @@ export class BurjKhalifaGenerator {
     });
 
     for (let ti = 0; ti < tiers.length - 1; ti++) {
-      const lowerRings = this._surfaceCache[ti];
+      const lowerRings = this._ringCache[ti];
       const lower = lowerRings[lowerRings.length - 1];
-      const upper = this._surfaceCache[ti + 1][0];
+      const upper = this._ringCache[ti + 1][0];
       if (Math.abs(lower.y - upper.y) > 1e-3) continue;
       const floor = tiers[ti].kind === 'body' ? tiers[ti].floor1 : -1;
       this._emitParapet(trim, lower, upper, floor);
@@ -1783,6 +1784,13 @@ export class BurjKhalifaGenerator {
   /** 场景统计：网格数、实例数、三角形、顶点、绘制调用（按材质分组估算） */
   getStats() {
     const stats = {
+      // Stage 1 兼容字段（只读派生值，不参与 Stage 2 的统计逻辑）
+      id: BurjKhalifaGenerator.id,
+      height: this.data ? this.data.measuredHeight : 0,
+      bodyTopY: this.bodyTopY,
+      floors: this.params.floorCount,
+      setbacks: this.data ? this.data.setbacks.length : 0,
+      tiers: this.data ? this.data.tiers.length : 0,
       generated: !!this.group,
       meshes: 0,
       instancedMeshes: 0,
@@ -1846,6 +1854,7 @@ export class BurjKhalifaGenerator {
 
     this.group = null;
     this.data = null;
+    this._ringCache = null;
     this._surfaceCache = null;
     this._facadeSource = null;
     this._facadeSampleCache = null;
@@ -1921,7 +1930,11 @@ export class BurjKhalifaGenerator {
   }
 
   getTiers() {
-    return this.data ? this.data.tiers.map((t) => ({ ...t, wingLengths: t.wingLengths.slice() })) : [];
+    return this.data ? this.data.tiers.map((t) => ({ ...t, wingLengths: t.wingLengths.slice(), ringYs: t.ringYs.slice() })) : [];
+  }
+
+  getFloorLevels() {
+    return this.data ? this.data.floorLevels.slice() : new Float32Array(0);
   }
 
   getSetbackSchedule() {
