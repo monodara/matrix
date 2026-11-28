@@ -28,6 +28,54 @@ function hash01(n) {
   return x - Math.floor(x);
 }
 
+/** Night：退台平台边缘向上洗墙的暖色光带 */
+function createWallWash(generator) {
+  const positions = [];
+  const colors = [];
+  const schedule = generator?.getSetbackSchedule?.() || [];
+  const heights = schedule.map((s) => s.floor * 3.6).filter((y) => y > 10 && y < 800);
+  for (const f of [17, 40, 73, 109, 136, 154]) heights.push(f * 3.6);
+  const washHeight = 18;
+  const bright = [1.0, 0.86, 0.62];
+  const dim = [0.05, 0.04, 0.025];
+
+  for (const y of heights) {
+    const p0 = generator?.getProfileAt?.(y);
+    const p1 = generator?.getProfileAt?.(y + washHeight);
+    if (!p0?.points || !p1?.points) continue;
+    const a = p0.points, b = p1.points;
+    const n = a.length / 2, m = b.length / 2;
+    const stride = Math.max(1, Math.floor(n / 140));
+    for (let i = 0; i < n; i += stride) {
+      const j = (i + stride) % n;
+      const ka = Math.min(i, m - 1), kb = Math.min(j, m - 1);
+      const v0 = [a[i * 2], y, a[i * 2 + 1]];
+      const v1 = [a[j * 2], y, a[j * 2 + 1]];
+      const v2 = [b[ka * 2], y + washHeight, b[ka * 2 + 1]];
+      const v3 = [b[kb * 2], y + washHeight, b[kb * 2 + 1]];
+      positions.push(...v0, ...v1, ...v2, ...v1, ...v3, ...v2);
+      colors.push(...bright, ...bright, ...dim, ...bright, ...dim, ...dim);
+    }
+  }
+  if (!positions.length) return null;
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 414, 0), 1000);
+  const material = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  return { mesh, geometry, material };
+}
+
 /** Night：程序化窗格灯光 + 退台/机电层水平光带 */
 function createNightLights(generator) {
   const group = new THREE.Group();
@@ -107,12 +155,16 @@ function createNightLights(generator) {
     group.add(ribbon);
   }
 
+  const wash = createWallWash(generator);
+  if (wash) group.add(wash.mesh);
+
   return {
     group,
     setOpacity(v) {
       const o = Math.max(0, Math.min(1, v));
       if (pointsMaterial) pointsMaterial.opacity = o;
       if (ribbonMaterial) ribbonMaterial.opacity = o;
+      if (wash) wash.material.opacity = o * 0.85;
     },
     dispose() {
       if (pointsMesh) pointsMesh.dispose();
@@ -120,6 +172,10 @@ function createNightLights(generator) {
       if (pointsMaterial) pointsMaterial.dispose();
       if (ribbonGeometry) ribbonGeometry.dispose();
       if (ribbonMaterial) ribbonMaterial.dispose();
+      if (wash) {
+        wash.geometry.dispose();
+        wash.material.dispose();
+      }
     }
   };
 }
