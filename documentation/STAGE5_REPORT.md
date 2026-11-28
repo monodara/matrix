@@ -40,14 +40,14 @@
 
 ### 3.2 Night 窗格灯光
 
-- 用 `sampleFacade(2800, {seed})` 采样幕墙面板，确定性 hash 决定亮灭（约 45% 亮）、色温（暖黄/冷白）与亮度。
+- 用 `sampleFacade(6000, {seed})` 采样幕墙面板，确定性 hash 决定亮灭（约 45% 亮）、色温（暖黄/冷白）与亮度；夜间曝光 0.42。
 - 单个 `THREE.Points`，Additive 混合，不修改 Generator 或共享材质。
 - 夜间建筑保留微弱轮廓，窗格灯光受控、不整栋均匀发光。
 
 ### 3.3 Geometry 技术线框
 
-- 用 `getTiers()` / `getProfileAt()` 从真实截面生成 Y 形轮廓环（每 2 层取一环）、竖直棱线与退台边缘，共约 12,630 条线段。
-- 青色 `THREE.LineSegments`，真实 3D，随相机旋转。
+- 用 `getTiers()` / `getProfileAt()` 从真实截面生成 Y 形轮廓环（每一层）、竖直棱线（每 15° 一根）、退台与裙楼水平环线，共约 **42,964** 条线段。
+- 蓝色 `THREE.LineSegments` + 辉光叠加层，`depthTest=false`；Geometry 模式下隐藏不透明建筑主体，形成全息蓝图效果（仍为真实 3D，随相机旋转）。
 
 ### 3.4 Matrix 与粒子协调
 

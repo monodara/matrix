@@ -23,7 +23,7 @@
 | 模式 | 曝光 | 背景 | 天空 | 阴影 | 幕墙 | Matrix |
 |---|---|---|---|---|---|---|
 | DAY | 0.55 | null | 是 | 是 | 可见 | 关 |
-| NIGHT | 0.35 | `050b18` | 否 | 否 | 可见 | 关 |
+| NIGHT | 0.42 | `050b18` | 否 | 否 | 可见 | 关 |
 | GEOMETRY | 0.3 | `0a1016` | 否 | 否 | 可见 | 关 |
 | MATRIX | 0.18 | `020806` | 否 | 否 | 隐藏 | 开 |
 | 回到 DAY | 0.55 | null | 是 | 是 | 可见 | 关 |
@@ -34,7 +34,8 @@
 |---|---|---|
 | 覆盖层显隐 | NIGHT：night opacity 1 / geo 0；GEOMETRY：night 0 / geo 1 | PASS |
 | 过渡中断 | MATRIX 过渡中切回 DAY，最终恢复 DAY 全部参数 | PASS |
-| Geometry 线段数 | 约 12,630 条（来自真实 tier / profile） | PASS |
+| Geometry 线段数 | 约 42,964 条（来自真实 tier / profile，含楼层环、竖棱、退台与裙楼） | PASS |
+| Geometry 实体隐藏 | 该模式隐藏不透明建筑主体，线框 `depthTest=false`，全息蓝图可见 | PASS |
 
 ## 4. 演出协调
 

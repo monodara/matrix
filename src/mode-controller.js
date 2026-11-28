@@ -32,7 +32,7 @@ function hash01(n) {
 function createNightLights(generator) {
   const group = new THREE.Group();
   group.name = 'stage5-night-lights';
-  const sample = generator?.sampleFacade?.(2800, { seed: 91017 });
+  const sample = generator?.sampleFacade?.(6000, { seed: 91017 });
   if (!sample || sample.count === 0) return { group, dispose() {} };
 
   const positions = new Float32Array(sample.count * 3);
@@ -45,7 +45,7 @@ function createNightLights(generator) {
     const h = hash01(i + 1);
     const lit = h > 0.55;
     const warm = hash01(i * 3 + 7) > 0.45;
-    const brightness = lit ? 1.0 + hash01(i * 5 + 3) * 0.6 : 0.03;
+    const brightness = lit ? 1.1 + hash01(i * 5 + 3) * 0.7 : 0.03;
     colors[o] = (warm ? 1.0 : 0.72) * brightness;
     colors[o + 1] = (warm ? 0.78 : 0.88) * brightness;
     colors[o + 2] = (warm ? 0.42 : 1.0) * brightness;
@@ -55,7 +55,7 @@ function createNightLights(generator) {
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 400, 0), 1200);
   const material = new THREE.PointsMaterial({
-    size: 14,
+    size: 18,
     sizeAttenuation: true,
     vertexColors: true,
     transparent: true,
@@ -78,26 +78,35 @@ function createGeometryLines(generator) {
   const group = new THREE.Group();
   group.name = 'stage5-geometry-lines';
   const material = new THREE.LineBasicMaterial({
-    color: 0x5fe6ff,
+    color: 0x2f9dff,
     transparent: true,
     opacity: 0,
-    depthWrite: false
+    depthWrite: false,
+    depthTest: false,
+    blending: THREE.AdditiveBlending
+  });
+  const glowMaterial = new THREE.LineBasicMaterial({
+    color: 0x0d4f8f,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    depthTest: false,
+    blending: THREE.AdditiveBlending
   });
   const positions = [];
   const tiers = generator?.getTiers?.() || [];
   const rings = [];
 
-  // 截面环：遍历每个 tier 的 ringYs，每 2 层取一个，覆盖楼层与退台
+  // 楼层水平线：每一层 ringY 生成一个 Y 形轮廓环（每 2 点取 1）
   for (const tier of tiers) {
     const ys = tier.ringYs && tier.ringYs.length ? tier.ringYs : [tier.y1];
-    for (let yi = 0; yi < ys.length; yi += 2) {
-      const y = ys[yi];
+    for (const y of ys) {
       const profile = generator?.getProfileAt?.(y);
       if (!profile || !profile.points) continue;
       const pts = profile.points;
       rings.push({ pts, y });
       const n = pts.length / 2;
-      const stride = Math.max(1, Math.floor(n / 90));
+      const stride = Math.max(1, Math.floor(n / 180));
       for (let i = 0; i < n; i += stride) {
         const j = (i + stride) % n;
         positions.push(pts[i * 2], y, pts[i * 2 + 1], pts[j * 2], y, pts[j * 2 + 1]);
@@ -105,7 +114,7 @@ function createGeometryLines(generator) {
     }
   }
 
-  // 竖直棱线：连接相邻截面环的对应角点
+  // 竖向棱线：每 15° 一根，连接相邻楼层环
   if (rings.length >= 2) {
     const m = Math.min(rings[0].pts.length, rings[rings.length - 1].pts.length) / 2;
     const stride = Math.max(1, Math.floor(m / 24));
@@ -119,16 +128,41 @@ function createGeometryLines(generator) {
     }
   }
 
+  // 裙楼水平环线：从 podium 几何按高度分桶
+  const podium = (generator?.getSurfaceGeometries?.() || []).find((s) => s.name === 'podium');
+  if (podium && podium.geometry) {
+    const pa = podium.geometry.attributes.position;
+    const buckets = new Map();
+    for (let i = 0; i < pa.count; i++) {
+      const y = Math.round(pa.getY(i) / 1.2) * 1.2;
+      if (!buckets.has(y)) buckets.set(y, []);
+      buckets.get(y).push([pa.getX(i), pa.getZ(i)]);
+    }
+    for (const [y, pts] of buckets) {
+      const sorted = pts.sort((a, b) => Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]));
+      for (let i = 0; i < sorted.length; i += 3) {
+        const a = sorted[i], b = sorted[(i + 3) % sorted.length];
+        positions.push(a[0], y, a[1], b[0], y, b[1]);
+      }
+    }
+  }
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 414, 0), 1000);
   const lines = new THREE.LineSegments(geometry, material);
+  const glow = new THREE.LineSegments(geometry, glowMaterial);
   lines.frustumCulled = false;
-  group.add(lines);
+  glow.frustumCulled = false;
+  group.add(glow, lines);
   return {
     group,
-    setOpacity(v) { material.opacity = Math.max(0, Math.min(1, v)); },
-    dispose() { geometry.dispose(); material.dispose(); }
+    setOpacity(v) {
+      const o = Math.max(0, Math.min(1, v));
+      material.opacity = o * 0.95;
+      glowMaterial.opacity = o * 0.35;
+    },
+    dispose() { geometry.dispose(); material.dispose(); glowMaterial.dispose(); }
   };
 }
 
@@ -154,7 +188,7 @@ export function createModeController({ scene, generator, renderer, matrix }) {
 
   const PRESETS = {
     [MODE.DAY]: { exposure: base.exposure, background: base.background, environment: base.environment, sky: base.skyVisible, shadow: base.sunShadow, facade: true, matrix: false },
-    [MODE.NIGHT]: { exposure: 0.35, background: new THREE.Color(0x050b18), environment: null, sky: false, shadow: false, facade: true, matrix: false },
+    [MODE.NIGHT]: { exposure: 0.42, background: new THREE.Color(0x050b18), environment: null, sky: false, shadow: false, facade: true, matrix: false },
     [MODE.GEOMETRY]: { exposure: 0.3, background: new THREE.Color(0x0a1016), environment: null, sky: false, shadow: false, facade: true, matrix: false },
     [MODE.MATRIX]: { exposure: 0.18, background: backgroundColor, environment: null, sky: false, shadow: false, facade: false, matrix: true }
   };
@@ -189,6 +223,10 @@ export function createModeController({ scene, generator, renderer, matrix }) {
     if (sun) sun.castShadow = half ? p.shadow : from.sunShadow;
     if (generator && typeof generator.setFacadeVisible === 'function') {
       generator.setFacadeVisible(half ? p.facade : from.facade);
+    }
+    // Geometry：隐藏不透明建筑主体，只保留全息线框（仍为真实 3D）
+    if (generator?.group) {
+      generator.group.visible = !(half && current === MODE.GEOMETRY);
     }
     if (matrix) {
       matrix.setActive(half ? p.matrix : from.matrix);
