@@ -463,7 +463,7 @@ Stage 2 字段见 §2.4。App 只读取 `triangles`（MODEL TRIS、日志）和 
 | 3 张幕墙纹理 | 生成器 | `generator.dispose()` | 只读 |
 | 幕墙 InstancedMesh 的实例缓冲 | 生成器 | `mesh.dispose()`（在 generator.dispose 中执行） | 只读 |
 | 场景、灯光、天空、场地、PMREM | App | `App.dispose()` | — |
-| Stage 3 新增资源（PROPOSED） | matrix-shader 模块 | 模块自身的 `dispose()` | — |
+| Stage 3 新增资源（已实现） | `src/matrix-atlas.js` / `src/matrix-effect.js`（**不是**计划中的 `matrix-shader.js`） | `createAtlas` / `createMatrixEffect`，模块自有 `dispose()` | 实际 API 与资源所有权见 `documentation/STAGE3_AUDIT_REPORT.md` |
 
 ---
 

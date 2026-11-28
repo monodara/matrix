@@ -9,7 +9,7 @@
 
 | 文件 | 类型 | 说明 |
 |---|---|---|
-| `src/matrix-atlas.js` | 新增 | Canvas 2D 程序化字符图集（数字、拉丁字符、自绘抽象符号），16×16 格、512×512，确定性 seed |
+| `src/matrix-atlas.js` | 新增 | Canvas 2D 程序化字符图集，**只有 `0` 和 `1`**，16×16 格、512×512（seed 参数保留但图集内容固定） |
 | `src/matrix-effect.js` | 新增 | 叠加网格、ShaderMaterial、uniform 时间驱动、模式切换、幂等 dispose |
 | `index-stage3.html` | 新增 | Stage 3 入口（复制 Stage 2 的 importmap / HUD / 错误提示），按 M 切换模式 |
 | `src/main-stage3.js` | 新增 | Stage 2 主程序副本，仅增加矩阵模块创建、按键切换、update、dispose 接入 |
@@ -21,7 +21,7 @@
 
 ### 2.1 叠加层方案
 
-创建 3 个叠加 `THREE.Mesh`（tower / spire / podium），**直接引用** `getSurfaceGeometries()` 的几何（只读借用），使用模块自有的 `ShaderMaterial`。原建筑几何、材质、实例矩阵完全不修改；关闭 Matrix 时从场景移除叠加组，Day 外观立即恢复。
+创建 3 个叠加 `THREE.Mesh`（tower / spire / podium）。**【勘误】**早期描述为“直接引用原几何”，**最终实现**为 `offsetGeometry()` 沿顶点法线外移 0.25 m 的模块自有副本（`matrix-effect.js:142-158, 214-223`），在 `dispose()` 中释放；原建筑几何、材质、实例矩阵完全不修改。关闭 Matrix 时从场景移除叠加组，Day 外观恢复。
 
 材质设置：`transparent: true`、`depthTest: true`、`depthWrite: false`、`AdditiveBlending`、`FrontSide`、`polygonOffset: -2`。
 
@@ -81,7 +81,7 @@
 | 两个时间点变化 | 分别 6,791 与 6,901 个像素变化（图案滚动） | PASS（流动） |
 | 阴影 | Day `castShadow=true` → Matrix `false` → Day `true` | PASS |
 | 换相机角度 | 字符仍渲染在新角度表面；画面整体变化 89%（换视角本身导致） | PASS |
-| Matrix → Day 恢复 | 像素变化 **0**，颜色与基线逐像素一致；幕墙 Group 与各部件 visible 全部恢复 | PASS |
+| Matrix → Day 恢复 | 默认条件下像素变化 **0**；**【勘误】**实际只改幕墙 `Group.visible`，各部件 visible 不保存也不修改；若进入前整体隐藏幕墙，退出后恢复为默认 `true` 而非原状态（详见审计报告 A3） | PASS（默认条件）/ 有条件限制 |
 | 20 次切换 | 无异常；叠加组与幕墙组正确切换 | PASS |
 | `getStats()` | 与 Stage 2 完全一致（751,208 / 1,149,369 / 51,440 / 21） | PASS |
 | Draw calls | Day 27 → Matrix 30（3 个叠加网格） | PASS |

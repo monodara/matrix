@@ -27,8 +27,8 @@
 
 | 接口/数据 | 核对结果 | 本阶段用途 |
 |---|---|---|
-| `getSurfaceGeometries()` | `[tower, spire, podium]`；tower/podium 含 `position, normal, uv, color, aFloor`，spire 含 `position, uv, normal` | 叠加层直接**借用**这些 geometry（只读），无需复制顶点 |
-| tower 的 `uv` | `u = i / N`（周向 0–1），`v = y / floorHeight`（楼层单位）；见 `_buildTower`，`src/burj-generator-stage2-final.js:910-912` | 柱索引与纵向坐标的候选映射 |
+| `getSurfaceGeometries()` | `[tower, spire, podium]`；tower/podium 含 `position, normal, uv, color, aFloor`，spire 含 `position, uv, normal` | **【已废弃】**直接借用原 geometry；**最终实现**为沿法线外移 0.25 m 的模块自有副本（见 §8 与审计报告） |
+| tower 的 `uv` | `u = i / N`（周向 0–1），`v = y / floorHeight`（楼层单位）；见 `_buildTower`，`src/burj-generator-stage2-final.js:910-912` | **【已废弃】**作为周向/纵向映射；运行时实测 `uv.x ∈ [-5.39, 5.39]`，不可靠，最终统一用世界坐标 atan2 |
 | `aFloor` | 楼层号；−1 塔冠，−2 裙楼 | 可选的按楼层断点/跳变 |
 | `getTiers()` / `getSetbackSchedule()` | tier 含 `ringYs` 拷贝；退台计划 27 条，floor 20 → 157 | 退台断点感知（第二阶段增强） |
 | `sampleSurface(count, seed)` | 已修复（FIXED）；返回 positions/normals/surfaceIds/count；首次调用构建约 40 MB 面积表 | Stage 4 接入边界；本阶段不高频调用 |
@@ -43,7 +43,7 @@
 
 新增独立模块 `src/matrix-effect.js`，创建**叠加网格组**：
 
-- 对 `tower / spire / podium`：新建 `THREE.Mesh`，**直接引用** `getSurfaceGeometries()` 返回的 geometry（只读借用），使用模块自有的 `ShaderMaterial`。
+- 对 `tower / spire / podium`：新建 `THREE.Mesh`，**【已废弃】**直接引用原 geometry；**最终实现**为 `offsetGeometry()` 沿法线外移 0.25 m 的副本，归矩阵模块所有并在 `dispose()` 释放。使用模块自有 `ShaderMaterial`。
 - 对幕墙玻璃（第二阶段增强）：新建 `THREE.InstancedMesh`，引用同一 geometry 与 `instanceMatrix`（共享引用，只读），使用同一类叠加材质，通过 `aFacade` 属性定位字符。
 - 叠加材质：`transparent: true`、`depthWrite: false`、`depthTest: true`、`blending: AdditiveBlending`、`polygonOffset: true`（`polygonOffsetFactor/Units` 取小负值以抑制 z-fighting）。
 - 原建筑材质、几何、实例矩阵**完全不修改**；关闭 Matrix 模式时只需从 scene 移除叠加组，Stage 2 外观与交互立即恢复。
@@ -53,9 +53,9 @@
 ### 3.2 坐标映射
 
 - **纵向**：使用 `worldPosition.y`（米制）作为字符流的连续纵向坐标。这样 tower / spire / podium 共用一套映射，不依赖各表面不同的 `uv.v` 语义。
-- **周向**：优先使用 `uv.x`（tower 是周向 0–1）；对 spire/podium 或 uv 不可靠的表面，回退到 `atan2(worldPosition.z, worldPosition.x) / (2π) + 0.5`。
+- **周向**：**【已废弃】**优先 `uv.x`、回退 atan2；**最终实现**为三块表面统一使用 `atan2(worldPosition.z, worldPosition.x) / (2π) + 0.5`，不依赖任何表面的 uv 语义。
 - **列索引**：`col = floor(azimuth × columnCount)`；每列用确定性 hash(seed, col) 生成速度、相位、长度、亮度与字形偏移。
-- **字符行**：`row = floor((worldY - time × speed × colSpeed + phase[col]) / rowHeightMeters)`；字形用 `fract` 后的行内 UV 从图集取样。
+- **字符行**：**【已废弃】**`row = floor((worldY - time × speed × colSpeed + phase[col]) / rowHeightMeters)`；**最终实现**（`matrix-effect.js:116`）为 `float row = (vWorldPos.y - uTime * speed + phase) / uRowHeight;`，`rowIndex = floor(row)`、`rowFrac = fract(row)`，无单独的 `colSpeed` 乘子（列速度已并入 `speed`）。注意该公式的数学方向与亮头相反，详见 `STAGE3_AUDIT_REPORT.md`。
 - **断点处理**：用 `abs(normal.y) < 0.5` 屏蔽水平平台/退台面；退台处的纵向连续性通过 `getSetbackSchedule()` 提供的高度列表（uniform 数组或 1D 纹理）让列相位在退台处重置（第二阶段增强）。初始版本允许连续穿越退台，但不得出现字符漂浮在建筑外。
 - **背面**：`FrontSide` 渲染 + 深度测试；不绘制背面字符，避免穿透。
 
@@ -117,7 +117,7 @@ Stage 2 入口（`index-stage2-test.html` / `src/main-stage2-test.js`）**保持
 | 字符图集 `CanvasTexture` | matrix 模块 | `matrix.dispose()` |
 | 叠加 `ShaderMaterial` | matrix 模块 | `matrix.dispose()` |
 | 叠加 `Mesh` / `InstancedMesh` 对象 | matrix 模块 | `matrix.dispose()` 时从 scene 移除 |
-| 建筑 geometry | Generator | 仅借用；**不得 dispose** |
+| 建筑 geometry | Generator | **【已废弃】**仅借用；**最终实现**：矩阵模块持有沿法线外移 0.25 m 的副本并在 `dispose()` 释放，原 geometry 只读且绝不 dispose |
 | `instanceMatrix` / `aFacade` | Generator | 只读引用；**不得修改或 dispose** |
 | 原建筑材质（含共享材质） | Generator / App | 不触碰 |
 
@@ -153,5 +153,17 @@ Stage 2 入口（`index-stage2-test.html` / `src/main-stage2-test.js`）**保持
   1. Matrix 模式隐藏整个幕墙 Group（`setFacadeVisible(false)`），Day 下恢复；原计划“Matrix 保留幕墙分格”不再成立。
   2. Matrix 模式压暗环境：曝光 0.55→0.18、隐藏天空、背景近黑、移除环境反射，并关闭 `sunLight.castShadow`（黑夜无投影）；字符 Shader 不含 tonemapping，因此不受压暗影响。
   3. 叠加几何沿法线外移 0.25 m（模块自有副本），避免字符与墙体共面导致“部分嵌入、部分在外”。
-  4. 字符图集只保留 `0` 和 `1` 两个字形；尾迹改为以头部为中心的双向延伸（864 m，超过全楼高）、列数 112，让字符覆盖整栋楼且不断档；字符行坐标加入 `-uTime × speed` 时间项，使 0/1 图案真正向下滚动，而非只有亮度包络变化。
+  4. 字符图集只保留 `0` 和 `1` 两个字形；尾迹改为以头部为中心的双向延伸（864 m，超过全楼高）、列数 112，让字符覆盖整栋楼且不断档；字符行坐标加入 `-uTime × speed` 时间项，使图案随时间变化。**【勘误】**该公式的数学方向使 0/1 图案向上移动，与向下移动的亮头相反，详见 `documentation/STAGE3_AUDIT_REPORT.md`。
   Day 模式全部恢复（含阴影重绘），逐像素与基线一致。
+
+## 9. 最终实现合同（As-built Contract）
+
+原始设计（§2–§7）保留作历史；**以源码为准的最终合同**见 `documentation/STAGE3_AUDIT_REPORT.md` 的 “As-built Contract” 章节，要点：
+
+- 模块：`src/matrix-atlas.js`（`createAtlas`）、`src/matrix-effect.js`（`createMatrixEffect`）；不再存在计划中的 `matrix-shader.js`。
+- 几何：三块外移 0.25 m 的模块自有副本；原几何只读、不 dispose。
+- 周向：统一 `atan2(worldZ, worldX)`；tower `uv.x` 实测 [-5.39, 5.39] 不可用。
+- 尾迹：以 headY 为中心的双向 `abs(worldY - headY)`，864 m；`dirBoost` 使上方更亮。
+- 行坐标：`(worldY - uTime * speed + phase) / rowHeight`（数学方向向上，与亮头相反）。
+- 图集：16×16、只有 `0`/`1`；CanvasTexture flipY 导致图集行序与字符朝向翻转，对 `0`/`1` 视觉影响可忽略。
+- 模式：隐藏整个幕墙 Group；曝光 0.18、近黑背景、无环境反射/天空/阴影；Day 恢复使用 `init()` 时保存的快照。
