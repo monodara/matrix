@@ -38,6 +38,10 @@ const VERTEX_SHADER = /* glsl */ `
   uniform float uProgress;
   uniform float uSpread;
   uniform float uDrift;
+  uniform float uFloatSpeed;
+  uniform float uFloatMax;
+  uniform float uFloatTime;
+  uniform float uRadialSpread;
   uniform float uPointSize;
   uniform float uPixelRatio;
 
@@ -65,7 +69,11 @@ const VERTEX_SHADER = /* glsl */ `
       sin(uTime * 0.61 + position.z * 0.041 + phase)
     ) * uDrift * activity;
 
-    vec3 pos = position + aScatter * uSpread * ease + drift;
+    // 解构后持续向上飘走；uFloatTime 只在演出期间累加，重组时归零
+    float rise = min(uFloatTime * uFloatSpeed, uFloatMax) * activity;
+    // 从建筑轴向外径向扩散，形成飘散的粒子云
+    vec3 radial = normalize(vec3(position.x, 0.0, position.z) + vec3(0.0001, 0.0, 0.0001));
+    vec3 pos = position + aScatter * uSpread * ease + radial * uRadialSpread * activity + drift + vec3(0.0, rise, 0.0);
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
 
@@ -306,6 +314,10 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
     uProgress: { value: 0 },
     uSpread: { value: 300 },
     uDrift: { value: 18 },
+    uFloatSpeed: { value: 28 },
+    uFloatMax: { value: 320 },
+    uFloatTime: { value: 0 },
+    uRadialSpread: { value: 140 },
     uPointSize: { value: 5.0 },
     uPixelRatio: { value: Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1) },
     uColor: { value: new THREE.Color(0x39ff6a) },
@@ -494,6 +506,9 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
       if (disposed) return;
       const d = Math.min(Math.max(dt || 0, 0), 0.05);
       uniforms.uTime.value += d;
+      // 漂浮时间只在演出期间累加，重组后归零，保证回到目标无残留
+      if (progress > 0) uniforms.uFloatTime.value = Math.min(uniforms.uFloatTime.value + d, 20);
+      else uniforms.uFloatTime.value = 0;
       if (!ready) return;
       if (Math.abs(progress - target) > 1e-5) {
         const speed = 1 / 2.2; // 完整演出约 2.2 秒
@@ -524,6 +539,7 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
         dissolve.setDissolve(progress);
       } else {
         dissolve.reset();
+        uniforms.uFloatTime.value = 0;
       }
       state = progress >= 1 ? STATE.PARTICLES : progress <= 0 ? STATE.INTACT : state;
       points.visible = true;
@@ -570,6 +586,9 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
       if (disposed || !patch) return;
       if (Number.isFinite(patch.spread)) uniforms.uSpread.value = patch.spread;
       if (Number.isFinite(patch.drift)) uniforms.uDrift.value = patch.drift;
+      if (Number.isFinite(patch.floatSpeed)) uniforms.uFloatSpeed.value = patch.floatSpeed;
+      if (Number.isFinite(patch.floatMax)) uniforms.uFloatMax.value = patch.floatMax;
+      if (Number.isFinite(patch.radialSpread)) uniforms.uRadialSpread.value = patch.radialSpread;
       if (Number.isFinite(patch.pointSize)) uniforms.uPointSize.value = Math.min(maxPointSize, patch.pointSize);
       if (Number.isFinite(patch.opacity)) uniforms.uOpacity.value = patch.opacity;
       if (Number.isFinite(patch.pixelRatio)) uniforms.uPixelRatio.value = patch.pixelRatio;

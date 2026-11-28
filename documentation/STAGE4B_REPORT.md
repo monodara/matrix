@@ -51,7 +51,15 @@
 - 进入解构：`sunLight.castShadow = false`。
 - 回到 INTACT：恢复原 `castShadow` 并设 `renderer.shadowMap.needsUpdate = true`。
 
-### 3.4 状态机
+### 3.4 解构后飘散（用户反馈）
+
+完全粒子态不再停留在建筑轮廓内：粒子沿世界 Y 轴持续向上飘走，同时从建筑轴向外径向扩散，并随距离逐渐淡出。
+
+- `uFloatTime` 只在演出期间累加，重组时归零，保证回到目标无残留。
+- `uFloatSpeed=28 m/s`、`uFloatMax=320 m`、`uRadialSpread=140 m`，均可通过 `setOptions()` 调整。
+- 实测完全粒子态 0 s / 2 s / 4 s 的绿色像素重心（画面 y）445.1 → 439.3 → 432.9，持续上移；重组后状态回到 INTACT。
+
+### 3.5 状态机
 
 沿用 `particle-utils.js` 的 `transitionFor` / `settleState`（4A 已通过测试），新增：
 - 进入 DISINTEGRATING 时启动无阴影并应用克隆材质；
