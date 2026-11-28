@@ -74,7 +74,9 @@ const VERTEX_SHADER = /* glsl */ `
     float rise = uFloatTime * uFloatSpeed * activity;
     float spreadProgress = clamp(uFloatTime / 5.0, 0.0, 1.0);
     vec3 radial = normalize(vec3(position.x, 0.0, position.z) + vec3(0.0001, 0.0, 0.0001));
-    vec3 pos = position + aScatter * uSpread * ease + radial * uRadialSpread * spreadProgress * activity + drift + vec3(0.0, rise, 0.0);
+    // 只向上半空间扩散：避免一半粒子向下散开造成“下落”错觉
+    vec3 scatterDir = vec3(aScatter.x, abs(aScatter.y), aScatter.z);
+    vec3 pos = position + scatterDir * uSpread * ease + radial * uRadialSpread * spreadProgress * activity + drift + vec3(0.0, rise, 0.0);
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
 
@@ -317,7 +319,7 @@ export function createParticleSystem({ scene, generator, renderer, options = {} 
     uProgress: { value: 0 },
     uSpread: { value: 300 },
     uDrift: { value: 18 },
-    uFloatSpeed: { value: 28 },
+    uFloatSpeed: { value: 60 },
     uFloatMax: { value: 900 },
     uFloatTime: { value: 0 },
     uRadialSpread: { value: 140 },
