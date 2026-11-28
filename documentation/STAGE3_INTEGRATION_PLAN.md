@@ -149,4 +149,8 @@ Stage 2 入口（`index-stage2-test.html` / `src/main-stage2-test.js`）**保持
 - 用户于 2026-11-28 明确批准“开始”Stage 3 实现。
 - 已按计划新增 `src/matrix-atlas.js`、`src/matrix-effect.js`、`index-stage3.html`、`src/main-stage3.js`；未修改 Generator、Stage 2 入口或冻结标签。
 - 实测结论与已知限制见 `documentation/STAGE3_REPORT.md`；视觉最终效果仍需用户人工验收。
-- **实现调整**：根据用户反馈，Matrix 模式下隐藏整个幕墙 Group（`setFacadeVisible(false)`），避免玻璃与金属构件遮挡字符；Day 下恢复。原计划“保留幕墙分格”在 Matrix 模式下不再成立，Day 模式不受影响。
+- **实现调整（用户反馈驱动）**：
+  1. Matrix 模式隐藏整个幕墙 Group（`setFacadeVisible(false)`），Day 下恢复；原计划“Matrix 保留幕墙分格”不再成立。
+  2. Matrix 模式压暗环境：曝光 0.55→0.12、隐藏天空、背景近黑、移除环境反射；字符 Shader 不含 tonemapping，因此不受压暗影响。
+  3. 叠加几何沿法线外移 0.25 m（模块自有副本），避免字符与墙体共面导致“部分嵌入、部分在外”。
+  Day 模式全部恢复，逐像素与基线一致。

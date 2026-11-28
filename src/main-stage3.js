@@ -69,6 +69,8 @@ class App {
     this.buildingStats = null;
     this.matrix = null;
     this.matrixMode = false;
+    this._dayVisuals = null;
+    this._matrixBackground = new THREE.Color(0x020806);
 
     this.loader = document.getElementById('loader');
     this.hud = {
@@ -115,6 +117,15 @@ class App {
       generator: this.generator,
       options: { seed: CONFIG.seed }
     });
+    // 保存 Day 视觉状态，Matrix 下压暗环境，切回时精确恢复
+    const sky = this.scene.getObjectByName('sky') || null;
+    this._dayVisuals = {
+      exposure: this.renderer.toneMappingExposure,
+      background: this.scene.background,
+      environment: this.scene.environment,
+      sky,
+      skyVisible: sky ? sky.visible : true
+    };
     this._initControls();
     this._initEvents();
     this._initHudStatic();
@@ -604,6 +615,22 @@ class App {
     this.matrix.setActive(this.matrixMode);
     if (this.generator && typeof this.generator.setFacadeVisible === 'function') {
       this.generator.setFacadeVisible(!this.matrixMode);
+    }
+
+    const v = this._dayVisuals;
+    if (v) {
+      if (this.matrixMode) {
+        // 字符 Shader 不含 tonemapping，压暗曝光只会让建筑/地面变暗，字符保持明亮
+        this.renderer.toneMappingExposure = 0.12;
+        this.scene.background = this._matrixBackground;
+        this.scene.environment = null;
+        if (v.sky) v.sky.visible = false;
+      } else {
+        this.renderer.toneMappingExposure = v.exposure;
+        this.scene.background = v.background;
+        this.scene.environment = v.environment;
+        if (v.sky) v.sky.visible = v.skyVisible;
+      }
     }
     setText(this.hud.mode, `STAGE 3 · ${this.matrixMode ? 'MATRIX' : 'DAY'}`);
   }

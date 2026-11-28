@@ -59,6 +59,10 @@
 
 **幕墙协调（2026-11-28 根据用户反馈调整）**：Matrix 模式下通过 `generator.setFacadeVisible(false)` 隐藏**整个幕墙 Group**，让字符流直接附着在主体表面，避免玻璃反射与金属翼片/百叶遮挡导致字符看不清；切回 Day 时 `setFacadeVisible(true)` 恢复。只改 `Group.visible`，**不修改任何部件的 `visible`、几何或材质**，因此 Day 外观逐像素完全恢复。
 
+**深色环境（2026-11-28 第二轮反馈）**：Matrix 模式把 `renderer.toneMappingExposure` 从 0.55 降到 0.12、隐藏天空网格、背景设为 `0x020806`、移除 `scene.environment` 反射。由于自定义字符 Shader **不含 tonemapping 代码**，压暗曝光只影响建筑与地面，字符保持原亮度，对比度大幅提升。Day 模式精确恢复曝光、背景、天空与环境反射。
+
+**深度修正（2026-11-28 第二轮反馈）**：叠加层不再与建筑表面共面。`offsetGeometry()` 复制三块表面几何并沿顶点法线外移 **0.25 m**，副本归矩阵模块所有、`dispose()` 时释放；原建筑几何不变。这样字符严格位于墙体外侧，不再出现“部分嵌在墙里、部分在外”的现象。
+
 ## 3. 实测结果
 
 测试环境：Windows + OpenCode 内置 Chromium，本地 HTTP，画布 800×696，桌面档 N=360。像素对比采用原始画布分辨率采样（缩略图会抹掉细笔画）。
@@ -67,15 +71,16 @@
 |---|---|---|
 | 页面启动 | `__burjReady = true`，无错误面板，HUD 正常（828 m / 27 / 751,208） | PASS |
 | Shader 编译 | 无 `THREE.WebGLProgram` 错误；programs 11 → 12（激活后新增 1） | PASS |
-| Day → Matrix 画面变化 | 17,352 个像素变化（3.12%），最大色差 473（含幕墙隐藏） | PASS（明显） |
-| 两个时间点变化 | 推进约 1.3 s 后 400 个像素变化 | PASS（动态） |
+| Day → Matrix 画面变化 | 全画面变暗；平均亮度 186.7 → 17.4，亮像素 548,679 → 1,597 | PASS（明显） |
+| 字符亮度 | Matrix 下最大亮度 196.7（字符保持明亮，建筑接近全黑） | PASS |
+| 两个时间点变化 | 推进约 1.3 s 后 554 个像素变化 | PASS（动态） |
 | 换相机角度 | 字符仍渲染在新角度表面；画面整体变化 89%（换视角本身导致） | PASS |
 | Matrix → Day 恢复 | 像素变化 **0**，颜色与基线逐像素一致；幕墙 Group 与各部件 visible 全部恢复 | PASS |
 | 20 次切换 | 无异常；叠加组与幕墙组正确切换 | PASS |
 | `getStats()` | 与 Stage 2 完全一致（751,208 / 1,149,369 / 51,440 / 21） | PASS |
 | Draw calls | Day 27 → Matrix 30（3 个叠加网格） | PASS |
-| 资源数量 | geometries 16→16；textures 6→7（图集）；programs 11→12 | PASS |
-| 模块 `dispose()` | 幂等；group 移出场景；建筑 geometries/textures 不变（16/6） | PASS |
+| 资源数量 | geometries 16→19（+3 个外移副本）；textures 6→7（图集）；programs 11→12 | PASS |
+| 模块 `dispose()` | 幂等；group 移出场景；外移副本释放，建筑 geometries/textures 回到 16/6 | PASS |
 | `App.dispose()` | 连续两次无异常；canvas 移除；generator 置空 | PASS |
 | 控制台 | 无 error / warning | PASS |
 | `node --check` | 4 个新增 JS 全部通过 | PASS |

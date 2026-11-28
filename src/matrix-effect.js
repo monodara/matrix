@@ -133,6 +133,29 @@ const FRAGMENT_SHADER = /* glsl */ `
 `;
 
 /**
+ * 复制一份几何并沿顶点法线外移，使字符严格位于建筑表面外侧，
+ * 避免与墙体共面导致深度冲突（一部分字符嵌在墙里、一部分在外）。
+ * 副本归矩阵模块所有，dispose 时释放；原建筑几何不受影响。
+ */
+function offsetGeometry(source, distance) {
+  const geometry = source.clone();
+  const pos = geometry.attributes.position;
+  const nrm = geometry.attributes.normal;
+  if (!pos || !nrm) return geometry;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setXYZ(
+      i,
+      pos.getX(i) + nrm.getX(i) * distance,
+      pos.getY(i) + nrm.getY(i) * distance,
+      pos.getZ(i) + nrm.getZ(i) * distance
+    );
+  }
+  pos.needsUpdate = true;
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/**
  * 创建 Matrix 效果。
  * @param {object} ctx
  * @param {THREE.Scene} ctx.scene 目标场景
@@ -187,9 +210,12 @@ export function createMatrixEffect({ scene, generator, options = {} }) {
   group.visible = true;
 
   const surfaces = generator?.getSurfaceGeometries?.() || [];
+  const ownedGeometries = [];
   for (const surface of surfaces) {
     if (!surface?.geometry) continue;
-    const mesh = new THREE.Mesh(surface.geometry, material);
+    const geometry = offsetGeometry(surface.geometry, 0.25);
+    ownedGeometries.push(geometry);
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `matrix-${surface.name}`;
     group.add(mesh);
   }
@@ -243,6 +269,7 @@ export function createMatrixEffect({ scene, generator, options = {} }) {
       disposed = true;
       scene.remove(group);
       group.clear();
+      for (const geometry of ownedGeometries) geometry.dispose();
       material.dispose();
       atlas.dispose();
     }
