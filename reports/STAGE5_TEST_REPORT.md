@@ -33,7 +33,7 @@
 | 检查 | 实测 | 结果 |
 |---|---|---|
 | 覆盖层显隐 | NIGHT：night opacity 1 / geo 0；GEOMETRY：night 0 / geo 1 | PASS |
-| Night 窗格 / 光带 / 洗墙 | 12,000 个窗格平面 + 11,880 段暖色水平光带 + 11,880 个洗墙三角形（y 最高 583 m） | PASS |
+| Night 窗格 / 光带 / 洗墙 | 12,000 个窗格平面 + 11,880 段水平光带 + 35,640 个洗墙三角形（三级柔和渐变，透明度 0.6） | PASS |
 | 过渡中断 | MATRIX 过渡中切回 DAY，最终恢复 DAY 全部参数 | PASS |
 | Geometry 线段数 | 约 46,137 条（楼层环、竖棱、退台、裙楼 + spire LatheGeometry 塔尖） | PASS |
 | Geometry 塔尖 | 线框最高 y = 828 m，尖塔顶点数 6,183 | PASS |
