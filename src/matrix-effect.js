@@ -112,8 +112,8 @@ const FRAGMENT_SHADER = /* glsl */ `
     float glow = exp(-t * 1.6) * (1.0 - 0.5 * t);
     float headGlow = pow(1.0 - t, 12.0);
 
-    // 行坐标基于世界高度，字符随表面移动而非屏幕坐标
-    float row = (vWorldPos.y + phase) / uRowHeight;
+    // 行坐标带时间项：字符图案本身随时间向下滚动（与亮头同速），而不是静止纹理
+    float row = (vWorldPos.y - uTime * speed + phase) / uRowHeight;
     float rowIndex = floor(row);
     float rowFrac = fract(row);
 
