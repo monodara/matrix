@@ -1,0 +1,250 @@
+/**
+ * src/matrix-effect.js
+ * Stage 3：Matrix 表面字符流叠加层
+ *
+ * 核心原则：
+ *  - 借用 Generator 的几何（只读），绝不 dispose 或修改建筑资源；
+ *  - 只用 time uniform 驱动动画，不逐帧重建几何/材质/纹理；
+ *  - 关闭效果时从场景移除叠加组，Day 外观立即完全恢复。
+ */
+
+import * as THREE from 'three';
+import { createAtlas } from './matrix-atlas.js';
+
+/** 默认参数；全部可通过 setOptions() 覆盖 */
+export const MATRIX_DEFAULTS = Object.freeze({
+  speed: 18,             // 纵向流速（m/s）
+  columnCount: 72,       // 周向列数（每列约 5 m，保证字符在屏幕上有足够宽度）
+  rowHeightMeters: 4.8,  // 字符行高（约 1.3 层，兼顾可读性与柱列密度）
+  tailLength: 50,        // 尾迹行数（约 240 m，覆盖约四分之一建筑高度）
+  brightness: 1.5,
+  intensity: 1.7,
+  color: 0x39ff88,
+  seed: 20100104,
+  flicker: 0.18,
+  normalGate: 0.5,       // |normal.y| 大于此值的水平面被屏蔽（退台/屋面）
+  span: 860              // 头部循环高度范围（米），略大于建筑总高
+});
+
+const VERTEX_SHADER = /* glsl */ `
+  varying vec3 vWorldPos;
+  varying vec3 vNormalW;
+  varying vec2 vUv;
+
+  void main() {
+    vec3 transformed = position;
+    vec3 transformedNormal = normal;
+
+    #ifdef USE_INSTANCING
+      vec4 ip = instanceMatrix * vec4(position, 1.0);
+      transformed = ip.xyz;
+      transformedNormal = mat3(instanceMatrix) * normal;
+    #endif
+
+    vec4 world = modelMatrix * vec4(transformed, 1.0);
+    vWorldPos = world.xyz;
+    vNormalW = normalize(mat3(modelMatrix) * transformedNormal);
+    vUv = uv;
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }
+`;
+
+const FRAGMENT_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uSpeed;
+  uniform float uColumnCount;
+  uniform float uRowHeight;
+  uniform float uTail;
+  uniform float uBrightness;
+  uniform float uIntensity;
+  uniform float uFlicker;
+  uniform float uSeed;
+  uniform float uSpan;
+  uniform float uNormalGate;
+  uniform vec3 uColor;
+  uniform sampler2D uAtlas;
+  uniform vec2 uAtlasGrid;
+  uniform float uAtlasCount;
+
+  varying vec3 vWorldPos;
+  varying vec3 vNormalW;
+  varying vec2 vUv;
+
+  float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+  }
+
+  float hash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  void main() {
+    // 水平面（退台平台、屋面、裙楼顶面）不绘制字符
+    if (abs(vNormalW.y) > uNormalGate) discard;
+
+    // 实测 tower 的 uv.x 范围为 [-5.39, 5.39]，并非可靠的 0–1 周向坐标；
+    // 统一用世界 XZ 角度映射，保证三块表面列位置一致且随相机旋转稳定。
+    float azimuth = atan(vWorldPos.z, vWorldPos.x) / 6.28318530718 + 0.5;
+
+    float colF = azimuth * uColumnCount;
+    float col = floor(colF);
+    float inCol = fract(colF);
+
+    // 每列独立的速度、相位、亮度
+    float colSeed = hash11(col * 1.37 + uSeed * 0.013);
+    float speed = uSpeed * mix(0.55, 1.65, colSeed);
+    float phase = hash11(col * 3.11 + uSeed * 0.029) * uSpan;
+
+    // 向下的“亮头”与上方渐暗尾迹
+    float headY = mod(phase - uTime * speed, uSpan);
+    float dist = headY - vWorldPos.y;
+    float tailMeters = uTail * uRowHeight;
+    if (dist < 0.0 || dist > tailMeters) discard;
+
+    float t = dist / tailMeters;
+    // 亮头 → 渐暗尾迹：比指数衰减更平缓，保证尾迹可读但仍有层次
+    float glow = exp(-t * 1.6) * (1.0 - 0.5 * t);
+    float headGlow = pow(1.0 - t, 12.0);
+
+    // 行坐标基于世界高度，字符随表面移动而非屏幕坐标
+    float row = (vWorldPos.y + phase) / uRowHeight;
+    float rowIndex = floor(row);
+    float rowFrac = fract(row);
+
+    float glyphIndex = floor(hash21(vec2(col, rowIndex)) * uAtlasCount);
+    glyphIndex = clamp(glyphIndex, 0.0, uAtlasCount - 1.0);
+    vec2 cell = vec2(mod(glyphIndex, uAtlasGrid.x), floor(glyphIndex / uAtlasGrid.x));
+    vec2 atlasUv = (cell + vec2(inCol, 1.0 - rowFrac)) / uAtlasGrid;
+    float glyph = texture2D(uAtlas, atlasUv).r;
+
+    float flick = 1.0 - uFlicker * hash21(vec2(col * 0.31 + floor(uTime * 6.0), rowIndex));
+    float alpha = glyph * glow * uIntensity * flick;
+    if (alpha < 0.004) discard;
+
+    vec3 rgb = uColor * uBrightness * (0.45 + 0.55 * glow);
+    rgb = mix(rgb, vec3(1.0), headGlow * 0.55 * glyph);
+    gl_FragColor = vec4(rgb, alpha);
+  }
+`;
+
+/**
+ * 创建 Matrix 效果。
+ * @param {object} ctx
+ * @param {THREE.Scene} ctx.scene 目标场景
+ * @param {object} ctx.generator 已 generate 的建筑生成器
+ * @param {object} [ctx.options] 覆盖 MATRIX_DEFAULTS 的参数
+ * @returns {{group: THREE.Group, active: boolean, setActive: Function, update: Function, resize: Function, setOptions: Function, dispose: Function}}
+ */
+export function createMatrixEffect({ scene, generator, options = {} }) {
+  const cfg = { ...MATRIX_DEFAULTS, ...options };
+  const atlas = createAtlas({ seed: cfg.seed });
+
+  const uniforms = {
+    uTime: { value: 0 },
+    uSpeed: { value: cfg.speed },
+    uColumnCount: { value: cfg.columnCount },
+    uRowHeight: { value: cfg.rowHeightMeters },
+    uTail: { value: cfg.tailLength },
+    uBrightness: { value: cfg.brightness },
+    uIntensity: { value: cfg.intensity },
+    uFlicker: { value: cfg.flicker },
+    uSeed: { value: cfg.seed },
+    uSpan: { value: cfg.span },
+    uNormalGate: { value: cfg.normalGate },
+    uColor: { value: new THREE.Color(cfg.color) },
+    uAtlas: { value: atlas.texture },
+    uAtlasGrid: { value: new THREE.Vector2(atlas.cols, atlas.rows) },
+    uAtlasCount: { value: atlas.count }
+  };
+
+  const baseMaterialParams = {
+    uniforms,
+    vertexShader: VERTEX_SHADER,
+    fragmentShader: FRAGMENT_SHADER,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  };
+
+  // 三块表面统一使用同一材质（周向坐标由世界 XZ 角度计算，不依赖各表面 uv 语义）
+  const material = new THREE.ShaderMaterial({
+    ...baseMaterialParams,
+    name: 'matrix-overlay'
+  });
+
+  const group = new THREE.Group();
+  group.name = 'matrix-overlay';
+  group.visible = true;
+
+  const surfaces = generator?.getSurfaceGeometries?.() || [];
+  for (const surface of surfaces) {
+    if (!surface?.geometry) continue;
+    const mesh = new THREE.Mesh(surface.geometry, material);
+    mesh.name = `matrix-${surface.name}`;
+    group.add(mesh);
+  }
+
+  let active = false;
+  let disposed = false;
+
+  return {
+    group,
+
+    get active() {
+      return active;
+    },
+
+    /** 激活/关闭叠加层；不重建任何资源 */
+    setActive(next) {
+      if (disposed || active === !!next) return;
+      active = !!next;
+      if (active) scene.add(group);
+      else scene.remove(group);
+    },
+
+    /** 仅用 uniform 推进时间 */
+    update(dt) {
+      if (!active || disposed) return;
+      uniforms.uTime.value += Math.min(Math.max(dt, 0), 0.1);
+    },
+
+    /** 相机与投影由 App 管理，这里无需额外处理 */
+    resize() {},
+
+    /** 运行时调整参数（未提供的键保持不变） */
+    setOptions(patch = {}) {
+      if (disposed || !patch) return;
+      if (Number.isFinite(patch.speed)) uniforms.uSpeed.value = patch.speed;
+      if (Number.isFinite(patch.columnCount)) uniforms.uColumnCount.value = patch.columnCount;
+      if (Number.isFinite(patch.rowHeightMeters)) uniforms.uRowHeight.value = patch.rowHeightMeters;
+      if (Number.isFinite(patch.tailLength)) uniforms.uTail.value = patch.tailLength;
+      if (Number.isFinite(patch.brightness)) uniforms.uBrightness.value = patch.brightness;
+      if (Number.isFinite(patch.intensity)) uniforms.uIntensity.value = patch.intensity;
+      if (Number.isFinite(patch.flicker)) uniforms.uFlicker.value = patch.flicker;
+      if (Number.isFinite(patch.seed)) uniforms.uSeed.value = patch.seed;
+      if (Number.isFinite(patch.span)) uniforms.uSpan.value = patch.span;
+      if (Number.isFinite(patch.normalGate)) uniforms.uNormalGate.value = patch.normalGate;
+      if (Number.isFinite(patch.color)) uniforms.uColor.value.set(patch.color);
+    },
+
+    /** 幂等释放；只释放模块自有的材质与图集，不碰建筑几何 */
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      scene.remove(group);
+      group.clear();
+      material.dispose();
+      atlas.dispose();
+    }
+  };
+}

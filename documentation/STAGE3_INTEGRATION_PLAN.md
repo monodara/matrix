@@ -1,8 +1,9 @@
 # Stage 3 接入计划：Matrix 表面字符流（PROPOSED）
 
-> 状态：**PROPOSED，等待用户批准**。本文只包含方案、接口核对与测试计划；**尚未写入任何 Stage 3 实现代码**，也未修改冻结基线。
+> 状态：**核心已实现（2026-11-28），等待用户人工验收**。方案与接口核对见下文；实现细节、实测结果与未实现项见 `documentation/STAGE3_REPORT.md`。
 > 编写日期：2026-11-28
 > 依据：`documentation/API_CONTRACT.md`、`documentation/PROJECT_ARCHITECTURE.md`、`documentation/STAGE2_BASELINE_REPORT.md` 与实际源码审计（2026-11-28 运行时核对）。
+> 实现范围：tower / spire / podium 三块真实表面的叠加字符流已实现；**幕墙玻璃叠加**与**退台相位重置**属于可选增强，本阶段未实现。
 
 ## 1. 目标与非目标
 
@@ -143,7 +144,8 @@ Stage 2 入口（`index-stage2-test.html` / `src/main-stage2-test.js`）**保持
 | 性能 | 同设备同视角对比 Day 与 Matrix 的 FPS、draw calls、triangles；记录 DPR/分辨率/预热时间，明显退化时优化或请求批准 |
 | 截图留档 | Day 基线、Matrix 多角度与两时间点截图保存至 `screenshots/`，由用户人工验收 |
 
-## 8. 授权状态
+## 8. 授权与实现状态
 
-- 本文是**计划**，不是实现授权记录；用户已授权“按建议顺序推进”，但 Stage 3 代码实现仍需在本文获批后单独开始。
-- 未获明确批准前，不创建上述实现文件，不修改任何入口或 Generator。
+- 用户于 2026-11-28 明确批准“开始”Stage 3 实现。
+- 已按计划新增 `src/matrix-atlas.js`、`src/matrix-effect.js`、`index-stage3.html`、`src/main-stage3.js`；未修改 Generator、Stage 2 入口或冻结标签。
+- 实测结论与已知限制见 `documentation/STAGE3_REPORT.md`；视觉最终效果仍需用户人工验收。

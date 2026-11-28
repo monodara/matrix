@@ -7,7 +7,7 @@
 - **Stage 1**：主体几何（Y 形平面、退台、塔冠、尖塔、裙楼）——已归档，可通过 `index-stage1.html` 运行。
 - **Stage 2**：玻璃幕墙、金属翼片/百叶、实例化与采样接口——已人工验收并冻结。
 - **Stage 2.1**：热修复（`ebdacc9`）——修复 `sampleSurface` 缓存冲突、恢复 `getFloorLevels()`、补齐 `getStats()` 兼容字段、`getTiers()` 拷贝 `ringYs`；随后更新文档与文案、健壮性修正。
-- **Stage 3**：Matrix 表面字符流——**尚未实现**，接入计划见 `documentation/STAGE3_INTEGRATION_PLAN.md`（若存在）。
+- **Stage 3**：Matrix 表面字符流——核心已实现并实测，视觉效果待人工验收；入口 `index-stage3.html`，报告见 `documentation/STAGE3_REPORT.md`。
 
 ## 运行
 
@@ -19,7 +19,8 @@ python -m http.server 8080
 
 然后访问：
 
-- Stage 2（当前工作版本）：<http://localhost:8080/index-stage2-test.html>
+- Stage 3（Day / Matrix，按 M 切换）：<http://localhost:8080/index-stage3.html>
+- Stage 2（Day 回归基线）：<http://localhost:8080/index-stage2-test.html>
 - Stage 1（归档入口）：<http://localhost:8080/index-stage1.html>
 
 依赖：Three.js `0.160.0`，由 `index-*.html` 的 importmap 指向 jsDelivr；首次加载需要网络访问 CDN。
@@ -29,14 +30,19 @@ python -m http.server 8080
 - 左键拖动：旋转
 - 滚轮 / 双指：缩放
 - 右键拖动 / 双指拖动：平移
+- Stage 3 中按 `M`：切换 Day / Matrix 表面字符流
 - HUD 显示高度、退台数、模型三角形数、绘制三角形数、FPS 与相机位置
 
 ## 目录
 
 | 路径 | 说明 |
 |---|---|
-| `index-stage2-test.html` | Stage 2 入口（当前工作版本） |
+| `index-stage3.html` | Stage 3 入口（Day / Matrix） |
+| `index-stage2-test.html` | Stage 2 入口（Day 回归基线） |
 | `index-stage1.html` | Stage 1 入口 |
+| `src/main-stage3.js` | Stage 3 主程序：Stage 2 主程序 + 模式切换 |
+| `src/matrix-atlas.js` | 程序化字符图集 |
+| `src/matrix-effect.js` | Matrix 叠加层、Shader 与生命周期 |
 | `src/main-stage2-test.js` | Stage 2 主程序：渲染器、程序化天空、光照、阴影、场地、控制器、HUD |
 | `src/main.js` | Stage 1 主程序 |
 | `src/burj-generator-stage2-final.js` | Stage 2 生成器：主体、裙楼、尖塔、入口、幕墙、采样 |
@@ -63,9 +69,16 @@ g.sampleFacade(1000);               // 采样幕墙实例
 g.getFacadeMeshes();                // glass / podiumGlass / louvres / fins / trim
 g.setFacadeVisible(false, 'fins');  // 隐藏指定幕墙部件
 g.dispose();                        // 释放生成器资源
+
+// Stage 3（在 index-stage3.html 中）
+const app = window.__burjApp;
+app._toggleMatrix();                 // 切换 Day / Matrix
+app.matrix.setOptions({              // 运行时调整字符流
+  speed: 18, columnCount: 72, tailLength: 50, intensity: 1.7
+});
 ```
 
-完整接口与语义见 `documentation/API_CONTRACT.md`。
+完整接口与语义见 `documentation/API_CONTRACT.md`；Stage 3 参数与验收结果见 `documentation/STAGE3_REPORT.md`。
 
 ## 实测数据（2026-11-28，桌面档 N=360）
 
