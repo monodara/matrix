@@ -65,7 +65,7 @@
 
 **主体与幕墙重复采样**：
 - `sampleSurface` 的 tower 墙面包含被幕墙覆盖的玻璃墙区域；`sampleFacade` 的玻璃面板位于墙外约 `glassOffset=0.1 m` 加上结构偏移，两者空间上高度重叠。
-- 策略：按 `(高度层, 周向角)` 建立空间网格键；同一格内若同时有墙面点与幕墙点，**优先保留幕墙点**，墙面点降级为备用（不删除，用于幕墙隐藏时的 Day 解构）。两类以 `category` 区分，避免视觉混淆。
+- 策略：按**三维空间网格**（例如 2 m 立方）+ **法线相似性**（dot > 0.8）+ **构件类别**建立去重键，**不只用高度和周向角**；Y 形建筑的径向位置与三翼朝向都参与判定。同一键内若同时有墙面点与幕墙点，优先保留幕墙点，墙面点降级为备用（不删除，用于幕墙隐藏时的 Day 解构）。两类以 `category` 区分，避免把不同构件误判为重复。
 - 去重只是采样阶段的空间分箱，不改变任何几何或材质。
 
 **百叶近似采样**：
@@ -73,13 +73,14 @@
 - 计划中如实标注为近似，不宣称精确；4C 阶段可选用 fins/louvres 的实例几何顶点采样作为补充（只读引用 geometry.attributes.position）。
 
 **密度分配**：
-- 基础按各类面积加权；但为避免幕墙玻璃淹没主体，设置分类上限比例（可调起点：tower 50%、spire 8%、podium 7%、幕墙玻璃 20%、百叶 7%、fins 5%、trim+entrances 3%），实际按面积与上限取较小值，并在 §6 实测后调整。
+- 基础按各类面积加权；但为避免幕墙玻璃淹没主体，设置分类上限比例（可调起点：tower 50%、spire 8%、podium 7%、幕墙玻璃 20%、百叶 7%、fins 5%、trim+entrances 3%），实际按面积与上限取较小值。
+- **最低配额**：尖塔、塔冠（tower 高处区间）、trim 与 entrances 等小面积/细节构件必须保留最低采样数（例如每类不少于总量的 1%，具体值在 §6 实测后定），防止面积加权导致这些区域几乎没有粒子。
 - 每类稳定 ID 独立编码，重组时按 ID 回到各自目标。
 
 **世界坐标与局部坐标**：
 - `generator.group.position = (0,0,0)`、无旋转缩放，`getSurfaceGeometries()` 的顶点即世界坐标。
-- InstancedMesh：`worldPos = instanceMatrix * vec4(localPos, 1)`（group 矩阵为单位阵）；法线用 `mat3(instanceMatrix)` 变换并归一化（非均匀缩放时需逆转置，当前实例为刚性/均匀，可接受）。
-- 普通 Mesh（trim / entrances）：`worldPos = mesh.matrixWorld * vec4(localPos, 1)`，采样前调用 `updateMatrixWorld(true)`。
+- InstancedMesh：`worldMatrix = mesh.matrixWorld * instanceMatrix`；`worldPos = worldMatrix * vec4(localPos, 1)`。法线必须用 `new THREE.Matrix3().getNormalMatrix(worldMatrix)` 变换后归一化（`getNormalMatrix` 内部为逆转置），**不假设实例为均匀缩放**。采样前调用 `mesh.updateMatrixWorld(true)`。
+- 普通 Mesh（trim / entrances）：`worldMatrix = mesh.matrixWorld`；`worldPos = worldMatrix * vec4(localPos, 1)`，法线同样用 `getNormalMatrix(worldMatrix)` 变换；采样前调用 `updateMatrixWorld(true)`。
 
 ### 2.2 数据结构
 
@@ -119,8 +120,8 @@
 
 - 按 §2.1 的六类源分别采样，合并为一份目标数组；类别编码：`0=tower,1=spire,2=podium,3=glass,4=podiumGlass,5=louvre,6=fin,7=trim,8=entrance`。
 - 稳定 ID：`(源编号, 采样序号, seed)` 的确定性编码；由确定性采样保证同一 ID 永远对应同一目标，重组按 ID 返回。
-- `aRelease`：由目标的世界高度与程序化噪声计算的溶解阈值（见 §3.4），粒子与建筑共用同一阈值函数，保证“局部消失 ↔ 粒子释放”同步。
-- `aScatter` / `aSpin` / `aDelay`：由 hash(stableId, seed) 生成，限制在可配置 `spread` 内。
+- `aRelease`：**唯一的空间溶解/释放阈值**，由目标的世界高度与程序化噪声计算（见 §3.4）。建筑片元 discard 与粒子出现都只比较 `aRelease` 与统一进度，保证“局部消失 ↔ 粒子释放”严格同步。
+- `aScatter` / `aSpin` / `aDelay`：由 hash(stableId, seed) 生成，限制在可配置 `spread` 内。**`aDelay` 只用于粒子运动的时间错位（旋转/流场相位/运动延迟），不得参与释放判定、不得改变建筑与粒子的同步关系**；释放完全由 `aRelease` 决定。
 - 采样只做一次，缓存到模块；重复演出复用同一目标数组。
 
 ### 3.3 稳定 ID 与确定性
@@ -157,10 +158,11 @@
 1. **法线脱离**：`detach = aNormal * uDetach * easeOut(p)`，粒子先从表面沿法线“弹出”。
 2. **加速/减速**：`p = clamp((uProgress - aDelay) / (1 - aDelay), 0, 1)`，`ease = p*p*(3-2p)`（smoothstep），保证起点/终点速度为零，无跳变。
 3. **散布**：`scatter = aScatter * uSpread * ease`，方向由稳定 ID hash 预烘焙。
-4. **噪声流场**：`flow = curlNoise(aTarget*0.008 + uTime*0.15) * uDrift * sin(pi*p)`，中部漂移最强，首尾为零（保证稳定重组）。
+4. **噪声流场**：`float activity = smoothstep(0.0, 0.15, p); flow = curlNoise(aTarget*0.008 + uTime*0.15) * uDrift * activity`。`activity` 在完全粒子态（p=1）保持 1，使粒子持续漂浮；在 p=0 归零。
 5. **旋转**：`rotAngle = aSpin + uTime*uSpinSpeed`，用于旋转 point sprite 内的 `gl_PointCoord`（UV 旋转），不旋转世界位置，避免影响目标回归。
-6. **漂移**：`sin` 组合的低频摆动，幅度随 `sin(pi*p)` 衰减。
-7. **稳定重组**：`p=0` 时 `pos = aTarget` 严格成立（公式保证），浮点误差容差见 §11；`flow` 与 `drift` 在 `p→0` 时归零，不会残留偏移。
+6. **漂移**：`sin` 组合的低频摆动，幅度同样乘 `activity`，粒子态持续、完整态归零。
+7. **稳定重组**：`p=0` 时 `pos = aTarget` 严格成立（公式保证）；`activity=0` 时 flow / drift 全部归零，不会残留偏移。容差见 §11。
+8. **完全粒子态**：p=1 时位置 = `aTarget + aScatter*uSpread + flow(uTime) + drift(uTime)`，随 uTime 持续变化、不会冻结；重组时 `activity` 平滑降到 0，粒子回到各自目标。
 
 **中断/反向无跳变**：因为 `pos` 是 `uProgress` 的纯函数，`cancel()` / 中途反向只改变 `uProgress` 的变化方向，不重置 `uTime`、不重采样、不重建属性；允许从任意进度平滑回落。
 
@@ -178,8 +180,8 @@
 3. 重组结束 → 恢复全部保存状态 → `shadowMap.needsUpdate = true`。
 
 **Matrix 流程（两种策略）**：
-- **4B 基础策略**：解构前若 Matrix 激活，先调用 `matrix.setActive(false)` 并恢复 Day 视觉（曝光/天空/环境反射/幕墙），再执行标准 Day 解构。这样 Matrix 叠加几何被移除，不会出现悬空字符或残留轮廓；重组结束后按保存的 `matrixMode` 恢复 Matrix。
-- **4C 增强策略**：给 Matrix 叠加 Shader 注入与建筑相同的 `aRelease` / `uDissolve` 逻辑，让字符随建筑局部消失；粒子从同一边界释放。实现前必须验证 Matrix 的外移几何（外移 0.25 m）与建筑溶解边界对齐，否则放弃此策略，退回基础策略。
+- **4C 最终目标**：Matrix 模式下**直接解构与重组**——给 Matrix 叠加 Shader 注入与建筑相同的 `aRelease` / `uDissolve` 逻辑，字符随建筑局部消失、粒子从同一边界释放，重组后 Matrix 原样恢复。必须验证 Matrix 的外移几何（外移 0.25 m）与建筑溶解边界对齐。
+- **临时回退（仅限 4A/4B 验证阶段，或 4C 对齐失败时）**：解构前退出 Matrix 恢复 Day，再执行标准解构，结束后恢复 Matrix。这是兜底方案，**不是最终目标**。
 
 **状态保存与恢复表**：
 
@@ -215,7 +217,7 @@
 
 | 操作 | INTACT | DISINTEGRATING | PARTICLES | REASSEMBLING |
 |---|---|---|---|---|
-| `disintegrate()` | 启动 0→1，进入 DISINTEGRATING | 无操作（已在推进） | 无操作 | **反向**：目标改为 0，进入 REASSEMBLING（从当前进度平滑回落） |
+| `disintegrate()` | 启动 0→1，进入 DISINTEGRATING | 无操作（已在推进） | 无操作 | **反向**：目标改为 **1**，进入 **DISINTEGRATING**（从当前进度平滑上行） |
 | `reassemble()` | 无操作 | **反向**：目标改为 0，进入 REASSEMBLING | 启动 1→0，进入 REASSEMBLING | 无操作 |
 | `toggle()` | 等同 disintegrate | 等同 reassemble | 等同 reassemble | 等同 disintegrate |
 | `cancel()` | 无操作 | 反向到 INTACT | 反向到 INTACT | 保持反向到 INTACT（不重定向） |
@@ -238,7 +240,7 @@
 - **避免阻塞首帧**：不在 `App.init()` 中同步调用 `sampleSurface`（首次约 40 MB、约数百毫秒）。首帧完成后用 `setTimeout(0)` / `requestIdleCallback` 启动，并把六类采样拆成多帧分片；期间显示“PREPARING PARTICLES”提示。低档可在初始化时只采样部分类别。
 - **资源预热**：分片结束后调用 `renderer.compile(scene, camera)` 预编译粒子与溶解材质，记录编译耗时，避免首次演出卡顿。
 - **质量档位**（起点，非验收指标）：低 / 中 / 高分别以粒子数、点尺寸上限、噪声八度数为维度；实际值由 §11 实测后确定并写入报告，不提前承诺帧率。
-- **记录项**：采样耗时、`renderer.compile` 耗时、每粒子字节数（约 13 floats ≈ 52 B）、GPU buffer 体积、克隆材质与 program 增量、Day/粒子态的 draw calls / triangles / FPS / 显存。
+- **记录项**：采样耗时、`renderer.compile` 耗时、每粒子字节数按实际 typed array 统计（目标/法线/散布各 3×float32=12 B，spin/delay/release/category 各 4 B，**稳定 ID 用 Uint32Array 单分量 4 B，避免 Float32 24 位尾数在大 ID 上碰撞**，合计约 56 B/粒子）、GPU buffer 体积按各 `attribute.array.byteLength` 求和、克隆材质与 program 增量、Day/粒子态的 draw calls / triangles / FPS / 显存。
 - **DPR**：沿用 App 的 `maxPixelRatio` 限制，粒子点尺寸按 DPR 校正。
 
 ## 7. 分阶段实现
