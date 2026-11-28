@@ -4,6 +4,8 @@
 > 授权范围：**只读源码审计、测试与文档勘误**。未重写 Generator、未重构 Stage 3、未改变视觉参数、未实现 4B/4C、未引入依赖。
 > 所有结论基于实际源码与浏览器实测；未运行的测试标记 NOT_RUN。
 > 同时更新：`STAGE3_INTEGRATION_PLAN.md`（废弃方案标记 + As-built 引用）、`STAGE3_REPORT.md`（勘误）、`API_CONTRACT.md`（模块名勘误）。
+>
+> **2026-11-28 修复记录**：用户已批准 A1–A4 修复；源码已修改并重新实测通过。下文问题与证据保留历史，修复状态见 §5.1；阻塞判定已按修复后状态更新。
 
 ## 1. 实际源码审计（文件 / 行号 / 结论）
 
@@ -115,6 +117,16 @@ t=0/1/2：
 | A6 | 图集行序/字符朝向因 flipY 翻转 | 低 | `matrix-atlas.js:52` 默认 flipY + `matrix-effect.js:123` 的 `1-rowFrac`；对 0/1 视觉影响可忽略 | 若未来换非对称字形，需显式设置 `texture.flipY = false` 或去掉 `1-` |
 | A7 | Matrix 下渲染统计下降（非缺陷） | 信息 | 幕墙整体隐藏所致 | 报告已区分 `getStats()` 与 `renderer.info` |
 
+### 5.1 修复实现与验证（已批准）
+
+| 编号 | 实际修改 | 重新实测结果 |
+|---|---|---|
+| A1 | `matrix-effect.js:116` 改为 `row = (vWorldPos.y + uTime * speed + phase) / uRowHeight`；图案行世界高度变为 `k·h − t·speed − phase` | JS 复刻实测：图案行 298.023 → 279.764 → 261.505（Δ=−18.259/s），亮头 181.977 → 163.718 → 145.459（Δ=−18.259/s），**同向向下** |
+| A2 / A3 | `main-stage3.js` / `main-stage4.js` 的 `_toggleMatrix()` 在进入 Matrix 前重新采样 `_dayVisuals`，并新增 `facadeVisible`；退出时按保存值恢复 | 非默认曝光 0.9、背景 `123456`、幕墙整体隐藏 `false` 在 Matrix→Day 后**全部恢复为激活前值**；`fins` 单独隐藏保持 `false` |
+| A4 | `matrix-effect.js` 的 `dispose()` 中增加 `active = false` | `dispose()` 后 `matrix.active === false` |
+
+回归：`index-stage2-test.html` / `index-stage3.html` / `index-stage4.html` 均正常启动（751,208 三角形 / 1,149,369 顶点），无控制台错误。A5–A7 为文档/观察项，无需代码修复。
+
 ## 6. 未运行测试及原因（NOT_RUN）
 
 | 项 | 原因 |
@@ -147,8 +159,8 @@ t=0/1/2：
 | 阶段 | 判定 | 理由 |
 |---|---|---|
 | Stage 4A | **不阻塞** | 已完成并实测；粒子引擎独立于 Matrix 字符方向 |
-| Stage 4B | **建议先修复 A1** | Dissolve 释放边界与字符流方向相反时，视觉同步会冲突；其余问题不影响 4B 基础解构 |
-| Stage 4C | **必须先修复 A1 / A2 / A3** | 4C 目标是在 Matrix 下直接解构与重组；模式状态不可靠、字符与亮头不同步会直接破坏最终视觉 |
+| Stage 4B | **不阻塞**（A1 已修复） | 字符与亮头同向向下，Dissolve 释放边界可与字符流同步 |
+| Stage 4C | **条件已满足**（A1 / A2 / A3 已修复） | Matrix 下直接解构前的状态保存可靠、字符与亮头同步；仍需人工视觉确认 |
 
 **4C 最终目标重申**：Matrix 模式下直接解构与重组；退出 Matrix 再解构只能作为临时回退，不得作为最终视觉方案。
 

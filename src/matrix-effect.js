@@ -112,8 +112,9 @@ const FRAGMENT_SHADER = /* glsl */ `
     float glow = exp(-t * 1.6) * (1.0 - 0.5 * t);
     float headGlow = pow(1.0 - t, 12.0);
 
-    // 行坐标带时间项：字符图案本身随时间向下滚动（与亮头同速），而不是静止纹理
-    float row = (vWorldPos.y - uTime * speed + phase) / uRowHeight;
+    // 行坐标带时间项：图案行世界高度 = k*rowHeight - uTime*speed - phase，
+    // 与亮头 headY = phase - uTime*speed 同向向下，字符与亮头同步（A1 修复）
+    float row = (vWorldPos.y + uTime * speed + phase) / uRowHeight;
     float rowIndex = floor(row);
     float rowFrac = fract(row);
 
@@ -269,6 +270,7 @@ export function createMatrixEffect({ scene, generator, options = {} }) {
     dispose() {
       if (disposed) return;
       disposed = true;
+      active = false; // A4：释放后状态与场景一致
       scene.remove(group);
       group.clear();
       for (const geometry of ownedGeometries) geometry.dispose();

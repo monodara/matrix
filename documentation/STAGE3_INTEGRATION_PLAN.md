@@ -55,7 +55,7 @@
 - **纵向**：使用 `worldPosition.y`（米制）作为字符流的连续纵向坐标。这样 tower / spire / podium 共用一套映射，不依赖各表面不同的 `uv.v` 语义。
 - **周向**：**【已废弃】**优先 `uv.x`、回退 atan2；**最终实现**为三块表面统一使用 `atan2(worldPosition.z, worldPosition.x) / (2π) + 0.5`，不依赖任何表面的 uv 语义。
 - **列索引**：`col = floor(azimuth × columnCount)`；每列用确定性 hash(seed, col) 生成速度、相位、长度、亮度与字形偏移。
-- **字符行**：**【已废弃】**`row = floor((worldY - time × speed × colSpeed + phase[col]) / rowHeightMeters)`；**最终实现**（`matrix-effect.js:116`）为 `float row = (vWorldPos.y - uTime * speed + phase) / uRowHeight;`，`rowIndex = floor(row)`、`rowFrac = fract(row)`，无单独的 `colSpeed` 乘子（列速度已并入 `speed`）。注意该公式的数学方向与亮头相反，详见 `STAGE3_AUDIT_REPORT.md`。
+- **字符行**：**【已废弃】**`row = floor((worldY - time × speed × colSpeed + phase[col]) / rowHeightMeters)`；**最终实现**（`matrix-effect.js:116`，2026-11-28 A1 修复后）为 `float row = (vWorldPos.y + uTime * speed + phase) / uRowHeight;`，`rowIndex = floor(row)`、`rowFrac = fract(row)`，无单独的 `colSpeed` 乘子（列速度已并入 `speed`）。修复前为 `-uTime * speed`，导致图案向上、与亮头相反；详见 `STAGE3_AUDIT_REPORT.md`。
 - **断点处理**：用 `abs(normal.y) < 0.5` 屏蔽水平平台/退台面；退台处的纵向连续性通过 `getSetbackSchedule()` 提供的高度列表（uniform 数组或 1D 纹理）让列相位在退台处重置（第二阶段增强）。初始版本允许连续穿越退台，但不得出现字符漂浮在建筑外。
 - **背面**：`FrontSide` 渲染 + 深度测试；不绘制背面字符，避免穿透。
 
@@ -153,7 +153,7 @@ Stage 2 入口（`index-stage2-test.html` / `src/main-stage2-test.js`）**保持
   1. Matrix 模式隐藏整个幕墙 Group（`setFacadeVisible(false)`），Day 下恢复；原计划“Matrix 保留幕墙分格”不再成立。
   2. Matrix 模式压暗环境：曝光 0.55→0.18、隐藏天空、背景近黑、移除环境反射，并关闭 `sunLight.castShadow`（黑夜无投影）；字符 Shader 不含 tonemapping，因此不受压暗影响。
   3. 叠加几何沿法线外移 0.25 m（模块自有副本），避免字符与墙体共面导致“部分嵌入、部分在外”。
-  4. 字符图集只保留 `0` 和 `1` 两个字形；尾迹改为以头部为中心的双向延伸（864 m，超过全楼高）、列数 112，让字符覆盖整栋楼且不断档；字符行坐标加入 `-uTime × speed` 时间项，使图案随时间变化。**【勘误】**该公式的数学方向使 0/1 图案向上移动，与向下移动的亮头相反，详见 `documentation/STAGE3_AUDIT_REPORT.md`。
+  4. 字符图集只保留 `0` 和 `1` 两个字形；尾迹改为以头部为中心的双向延伸（864 m，超过全楼高）、列数 112，让字符覆盖整栋楼且不断档；字符行坐标加入时间项。**【勘误 + 修复】**原 `-uTime × speed` 使图案向上、与亮头相反（A1）；2026-11-28 已改为 `+uTime × speed`，图案与亮头同向向下，详见 `documentation/STAGE3_AUDIT_REPORT.md`。
   Day 模式全部恢复（含阴影重绘），逐像素与基线一致。
 
 ## 9. 最终实现合同（As-built Contract）
@@ -164,6 +164,6 @@ Stage 2 入口（`index-stage2-test.html` / `src/main-stage2-test.js`）**保持
 - 几何：三块外移 0.25 m 的模块自有副本；原几何只读、不 dispose。
 - 周向：统一 `atan2(worldZ, worldX)`；tower `uv.x` 实测 [-5.39, 5.39] 不可用。
 - 尾迹：以 headY 为中心的双向 `abs(worldY - headY)`，864 m；`dirBoost` 使上方更亮。
-- 行坐标：`(worldY - uTime * speed + phase) / rowHeight`（数学方向向上，与亮头相反）。
+- 行坐标：`(worldY + uTime * speed + phase) / rowHeight`（**2026-11-28 A1 修复后**图案与亮头同向向下；修复前为 `-uTime * speed`，方向相反）。
 - 图集：16×16、只有 `0`/`1`；CanvasTexture flipY 导致图集行序与字符朝向翻转，对 `0`/`1` 视觉影响可忽略。
 - 模式：隐藏整个幕墙 Group；曝光 0.18、近黑背景、无环境反射/天空/阴影；Day 恢复使用 `init()` 时保存的快照。

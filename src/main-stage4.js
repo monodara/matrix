@@ -645,11 +645,22 @@ class App {
   _toggleMatrix() {
     if (!this.matrix || this.disposed) return;
     this.matrixMode = !this.matrixMode;
-    this.matrix.setActive(this.matrixMode);
-    if (this.generator && typeof this.generator.setFacadeVisible === 'function') {
-      this.generator.setFacadeVisible(!this.matrixMode);
+
+    // A2/A3：进入 Matrix 前重新采样真实状态，而不是使用 init() 时的旧快照
+    if (this.matrixMode) {
+      const sky = this.scene.getObjectByName('sky') || null;
+      this._dayVisuals = {
+        exposure: this.renderer.toneMappingExposure,
+        background: this.scene.background,
+        environment: this.scene.environment,
+        sky,
+        skyVisible: sky ? sky.visible : true,
+        sunShadow: this.sunLight ? this.sunLight.castShadow : true,
+        facadeVisible: this.generator?._facadeGroup?.visible ?? true
+      };
     }
 
+    this.matrix.setActive(this.matrixMode);
     const v = this._dayVisuals;
     if (v) {
       if (this.matrixMode) {
@@ -660,6 +671,9 @@ class App {
         if (v.sky) v.sky.visible = false;
         // 黑夜不应有日光的投影
         if (this.sunLight) this.sunLight.castShadow = false;
+        if (this.generator && typeof this.generator.setFacadeVisible === 'function') {
+          this.generator.setFacadeVisible(false);
+        }
       } else {
         this.renderer.toneMappingExposure = v.exposure;
         this.scene.background = v.background;
@@ -668,6 +682,9 @@ class App {
         if (this.sunLight) {
           this.sunLight.castShadow = v.sunShadow;
           this.renderer.shadowMap.needsUpdate = true;
+        }
+        if (this.generator && typeof this.generator.setFacadeVisible === 'function') {
+          this.generator.setFacadeVisible(v.facadeVisible ?? true);
         }
       }
     }

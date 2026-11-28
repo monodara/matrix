@@ -19,7 +19,9 @@
 | `reports/STAGE4A_TEST_REPORT.md` | 新增 | 测试报告 |
 | `screenshots/01–07*.jpg` | 新增 | 7 张验收截图 |
 
-**未修改**：`src/burj-generator-stage2-final.js`、`index-stage2-test.html`、`index-stage3.html`、`src/main-stage2-test.js`、`src/main-stage3.js`、冻结标签 `stage2-baseline`。
+**未修改**：`src/burj-generator-stage2-final.js`、`index-stage2-test.html`、`index-stage3.html`、`src/main-stage2-test.js`、冻结标签 `stage2-baseline`。
+
+> 后续说明：2026-11-28 Stage 3 补充审计修复（A2/A3）同步修改了 `src/main-stage3.js` 与 `src/main-stage4.js` 的 `_toggleMatrix()`（进入 Matrix 前重新采样状态、恢复幕墙整体可见性），并修改 `src/matrix-effect.js`（A1 字符方向、A4 dispose 状态）。这些修复发生在 Stage 4A 交付之后，不影响粒子引擎本身。
 
 ## 2. 公共 API
 
