@@ -10,7 +10,7 @@
 
 import * as THREE from 'three';
 import { createRng } from './config.js';
-import { createDissolveController } from './dissolve-material.js';
+import { createDissolveController, NOISE_GLSL } from './dissolve-material.js';
 import { releaseThreshold } from './world/dissolve-options.js';
 import {
   CATEGORY,
@@ -32,7 +32,8 @@ const DEFAULT_WEIGHTS = Object.freeze([50, 8, 7, 20, 7, 5, 3, 1, 1]);
 const DEFAULT_MIN_QUOTAS = Object.freeze([0, 200, 200, 0, 0, 100, 100, 100, 100]);
 const DEFAULT_MAX_RATIOS = Object.freeze([0.60, 0.12, 0.12, 0.30, 0.12, 0.12, 0.10, 0.06, 0.06]);
 
-const VERTEX_SHADER = /* glsl */ `
+/** 实际 Particle Vertex Shader；测试脚本直接复用它，不另写模拟函数 */
+export const PARTICLE_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uProgress;
   uniform float uSpread;
@@ -43,6 +44,15 @@ const VERTEX_SHADER = /* glsl */ `
   uniform float uRadialSpread;
   uniform float uPointSize;
   uniform float uPixelRatio;
+  uniform float uReleaseBaseY;
+  uniform float uReleaseHeight;
+  uniform float uReleaseNoiseScale;
+  uniform float uReleaseHeightWeight;
+  uniform float uReleaseNoiseWeight;
+  uniform float uReleaseSeedOffset;
+  uniform float uUseGpuRelease;
+
+  ${NOISE_GLSL}
 
   attribute vec3 aScatter;
   attribute float aDelay;
@@ -53,9 +63,17 @@ const VERTEX_SHADER = /* glsl */ `
   varying float vCategory;
   varying float vAlpha;
   varying float vLocal;
+  varying float vRelease;
 
   void main() {
-    float local = clamp((uProgress - aRelease) / max(0.001, 1.0 - aRelease), 0.0, 1.0);
+    // 6B.3.2：与建筑/Matrix 使用同一份 GLSL 阈值函数；position 是原始 Building Local 表面目标
+    float release = aRelease;
+    if (uUseGpuRelease > 0.5) {
+      release = s4b_release_ex(position, uReleaseBaseY, uReleaseHeight,
+        uReleaseNoiseScale, uReleaseHeightWeight, uReleaseNoiseWeight, uReleaseSeedOffset);
+    }
+    vRelease = release;
+    float local = clamp((uProgress - release) / max(0.001, 1.0 - release), 0.0, 1.0);
     float ease = local * local * (3.0 - 2.0 * local);
     float activity = smoothstep(0.0, 0.15, local);
 
@@ -341,7 +359,15 @@ export function createParticleSystem({ scene, generator, building = null, render
     uOpacity: { value: 0.85 },
     uColorByCategory: { value: 0 },
     uCategoryFilter: { value: -1 },
-    uHideFacade: { value: 0 }
+    uHideFacade: { value: 0 },
+    uReleaseBaseY: { value: threshold.baseY },
+    uReleaseHeight: { value: threshold.height },
+    uReleaseNoiseScale: { value: threshold.noiseScale },
+    uReleaseHeightWeight: { value: threshold.heightWeight },
+    uReleaseNoiseWeight: { value: threshold.noiseWeight },
+    uReleaseSeedOffset: { value: threshold.seedOffset },
+    // 6B.3.2 专项验证：GPU 权威阈值默认关闭；vertex/fragment 实测仍有 hash-wrap 分歧，未并入正式视觉路径
+    uUseGpuRelease: { value: options.useGpuRelease === true ? 1 : 0 }
   };
 
   let material = null, geometry = null, points = null;
@@ -395,7 +421,7 @@ export function createParticleSystem({ scene, generator, building = null, render
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...c), ext + uniforms.uSpread.value + uniforms.uFloatMax.value);
 
     material = new THREE.ShaderMaterial({
-      uniforms, vertexShader: VERTEX_SHADER, fragmentShader: FRAGMENT_SHADER,
+      uniforms, vertexShader: PARTICLE_VERTEX_SHADER, fragmentShader: FRAGMENT_SHADER,
       transparent: true, depthTest: true, depthWrite: false,
       blending: THREE.NormalBlending, name: 'stage4a-particles'
     });
@@ -643,7 +669,7 @@ export function createParticleSystem({ scene, generator, building = null, render
         categoryNames: CATEGORY_NAMES_FROZEN,
         sampleMs: Math.round(sampleMs),
         state, progress: +progress.toFixed(3), ready,
-        instanceId, seed, height, baseY, bytesPerParticle,
+        instanceId, seed, height, baseY, bytesPerParticle, gpuRelease: uniforms.uUseGpuRelease.value === 1,
         cpuBytes: bytesPerParticle * sink.cursor,
         gpuBytes: bytesPerParticle * sink.cursor,
         submittedPoints: points && geometry ? geometry.drawRange.count : 0,

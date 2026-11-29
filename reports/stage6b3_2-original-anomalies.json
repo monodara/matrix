@@ -1,0 +1,10 @@
+{
+  "config": { "height": 632, "baseY": 0, "seed": 17, "noiseScale": 0.05, "heightWeight": 0.6, "noiseWeight": 0.4 },
+  "note": "原 Stage 6B.3.1 custom-weights 4 个异常点；CPU 为 fround 修正后实现，GPU 为实际 Particle Vertex Shader 的 vRelease 输出",
+  "points": [
+    { "pos": [97.981, 305.414, 92.976], "cpu": 0.636084, "gpuVertex": 0.636135, "diff": 0.000051 },
+    { "pos": [-28.896, 99.669, -33.679], "cpu": 0.673173, "gpuVertex": 0.673173, "diff": 0 },
+    { "pos": [-98.821, 84.663, -33.638], "cpu": 0.591354, "gpuVertex": 0.591351, "diff": 0.000003 },
+    { "pos": [-154.561, 70.081, -63.453], "cpu": 0.799228, "gpuVertex": 0.799225, "diff": 0.000003 }
+  ]
+}

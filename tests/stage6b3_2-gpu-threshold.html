@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stage 6B.3.2 GPU authoritative threshold validation</title>
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                 "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+<pre id="out">loading…</pre>
+<script type="module">
+  import * as THREE from 'three';
+  import { PARTICLE_VERTEX_SHADER } from '/src/particle-system.js?v=6b32';
+  import { NOISE_GLSL } from '/src/dissolve-material.js?v=6b32';
+  import { releaseThreshold, resolveDissolveOptions } from '/src/world/dissolve-options.js?v=6b32';
+
+  const payload = await fetch('/reports/stage6b3_2-threshold-inputs.json').then(r => r.json());
+  const renderer = new THREE.WebGLRenderer();
+  renderer.setSize(1, 1);
+  const gl = renderer.getContext();
+  const floatOK = !!gl.getExtension('EXT_color_buffer_float');
+  const timerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  if (!floatOK) throw new Error('float render target required');
+
+  // 仅替换测试用的输出坐标；release 计算完全使用导出的实际 Particle Vertex Shader
+  const testVS = PARTICLE_VERTEX_SHADER
+    .replace('attribute vec3 aScatter;', 'attribute vec2 aNdc;\n  attribute vec3 aScatter;')
+    .replace('gl_Position = projectionMatrix * mv;', 'gl_Position = vec4(aNdc, 0.0, 1.0);')
+    .replace('gl_PointSize = clamp(size, 1.0, 64.0);', 'gl_PointSize = 1.0;');
+  const testFS = `precision highp float; varying float vRelease; void main(){gl_FragColor=vec4(vec3(vRelease),1.0);}`;
+  const fragVS = 'void main(){gl_Position=vec4(position.xy,0.0,1.0);}';
+  const fragFS = `precision highp float;
+    uniform sampler2D uPos; uniform vec2 uSize;
+    uniform float uBaseY,uHeight,uScale,uHW,uNW,uOff;
+    ${NOISE_GLSL}
+    void main(){vec3 p=texture2D(uPos,gl_FragCoord.xy/uSize).xyz;
+      float v=s4b_release_ex(p,uBaseY,uHeight,uScale,uHW,uNW,uOff);gl_FragColor=vec4(vec3(v),1.0);}`;
+
+  function stats(arr) {
+    arr.sort((a, b) => a - b);
+    const q = f => arr[Math.floor(arr.length * f)];
+    return { mean: arr.reduce((s, v) => s + v, 0) / arr.length, p95: q(0.95), p99: q(0.99), p999: q(0.999), max: arr[arr.length - 1] };
+  }
+
+  const cases = [];
+  for (const c of payload.cases) {
+    const flat = new Float32Array(c.positions);
+    const n = flat.length / 3;
+    const W = Math.ceil(Math.sqrt(n)), H = Math.ceil(n / W);
+    const total = W * H;
+    const pos = new Float32Array(total * 3);
+    const ndc = new Float32Array(total * 2);
+    const scatter = new Float32Array(total * 3);
+    const delay = new Float32Array(total), spin = new Float32Array(total);
+    const category = new Float32Array(total), release = new Float32Array(total);
+    for (let i = 0; i < n; i++) {
+      pos[i * 3] = flat[i * 3]; pos[i * 3 + 1] = flat[i * 3 + 1]; pos[i * 3 + 2] = flat[i * 3 + 2];
+      ndc[i * 2] = ((i % W) + 0.5) / W * 2 - 1;
+      ndc[i * 2 + 1] = (Math.floor(i / W) + 0.5) / H * 2 - 1;
+      release[i] = releaseThreshold([pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], c.config);
+    }
+    const cfg = resolveDissolveOptions(c.config);
+    const uniforms = {
+      uTime: { value: 0 }, uProgress: { value: 0 }, uSpread: { value: 300 }, uDrift: { value: 18 },
+      uFloatSpeed: { value: 60 }, uFloatMax: { value: 480 }, uFloatTime: { value: 0 },
+      uRadialSpread: { value: 140 }, uPointSize: { value: 1 }, uPixelRatio: { value: 1 },
+      uReleaseBaseY: { value: cfg.baseY }, uReleaseHeight: { value: cfg.height },
+      uReleaseNoiseScale: { value: cfg.noiseScale }, uReleaseHeightWeight: { value: cfg.heightWeight },
+      uReleaseNoiseWeight: { value: cfg.noiseWeight }, uReleaseSeedOffset: { value: cfg.seedOffset },
+      uUseGpuRelease: { value: 1 },
+      uColor: { value: new THREE.Color(0x39ff6a) }, uOpacity: { value: 1 },
+      uColorByCategory: { value: 0 }, uCategoryFilter: { value: -1 }, uHideFacade: { value: 0 }
+    };
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geom.setAttribute('aNdc', new THREE.BufferAttribute(ndc, 2));
+    geom.setAttribute('aScatter', new THREE.BufferAttribute(scatter, 3));
+    geom.setAttribute('aDelay', new THREE.BufferAttribute(delay, 1));
+    geom.setAttribute('aSpin', new THREE.BufferAttribute(spin, 1));
+    geom.setAttribute('aCategory', new THREE.BufferAttribute(category, 1));
+    geom.setAttribute('aRelease', new THREE.BufferAttribute(release, 1));
+    const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: testVS, fragmentShader: testFS, depthTest: false, depthWrite: false });
+    const scene = new THREE.Scene();
+    scene.add(new THREE.Points(geom, mat));
+
+    const rt = new THREE.WebGLRenderTarget(W, H, { format: THREE.RGBAFormat, type: THREE.FloatType });
+    const t0 = performance.now();
+    renderer.setRenderTarget(rt); renderer.render(scene, new THREE.Camera()); gl.finish();
+    const gpuVertex = new Float32Array(total * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, W, H, gpuVertex);
+    renderer.setRenderTarget(null);
+    const gpuRenderMs = performance.now() - t0;
+
+    // 同一 GLSL 函数在 Fragment Shader 的输出，用于验证 Vertex/Fragment 一致性
+    const texData = new Float32Array(total * 4);
+    for (let i = 0; i < n; i++) { texData[i * 4] = pos[i * 3]; texData[i * 4 + 1] = pos[i * 3 + 1]; texData[i * 4 + 2] = pos[i * 3 + 2]; }
+    const tex = new THREE.DataTexture(texData, W, H, THREE.RGBAFormat, THREE.FloatType);
+    tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.needsUpdate = true;
+    const fUniforms = {
+      uPos: { value: tex }, uSize: { value: new THREE.Vector2(W, H) },
+      uBaseY: { value: cfg.baseY }, uHeight: { value: cfg.height }, uScale: { value: cfg.noiseScale },
+      uHW: { value: cfg.heightWeight }, uNW: { value: cfg.noiseWeight }, uOff: { value: cfg.seedOffset }
+    };
+    const fMat = new THREE.ShaderMaterial({ uniforms: fUniforms, vertexShader: fragVS, fragmentShader: fragFS, depthTest: false });
+    const fScene = new THREE.Scene(); fScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fMat));
+    renderer.setRenderTarget(rt); renderer.render(fScene, new THREE.Camera()); gl.finish();
+    const gpuFragment = new Float32Array(total * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, W, H, gpuFragment);
+    renderer.setRenderTarget(null);
+
+    const cpuDiffs = [], vfDiffs = [];
+    let mismatch = 0;
+    for (let i = 0; i < n; i++) {
+      const v = gpuVertex[i * 4], fr = gpuFragment[i * 4];
+      cpuDiffs.push(Math.abs(release[i] - v));
+      vfDiffs.push(Math.abs(v - fr));
+      if (Math.abs(release[i] - v) > 0.005 && (release[i] > 0.5) !== (v > 0.5)) mismatch++;
+    }
+    const cs = stats(cpuDiffs), vs = stats(vfDiffs);
+    cases.push({
+      count: n, config: cfg,
+      cpuVsVertex: { ...cs, overQ: cpuDiffs.filter(d => d > 1 / 255).length, over01: cpuDiffs.filter(d => d > 0.01).length, releaseMismatch: mismatch },
+      vertexVsFragment: { ...vs, overQ: vfDiffs.filter(d => d > 1 / 255).length, over01: vfDiffs.filter(d => d > 0.01).length },
+      gpuRenderMs: +gpuRenderMs.toFixed(2),
+      attributeBytesPerParticle: 56,
+      drawCalls: renderer.info.render.calls,
+      programs: renderer.info.programs?.length || 0
+    });
+    tex.dispose(); rt.dispose(); geom.dispose(); mat.dispose(); fMat.dispose();
+  }
+
+  const cpuStart = performance.now();
+  for (const c of payload.cases) {
+    const flat = new Float32Array(c.positions);
+    for (let i = 0; i < flat.length; i += 3) releaseThreshold([flat[i], flat[i + 1], flat[i + 2]], c.config);
+  }
+  const cpuTotalMs = performance.now() - cpuStart;
+
+  window.__gpuThresholdResult = {
+    totalPoints: payload.totalPoints, floatOK,
+    gpuTimerQuery: !!timerExt,
+    gpuFrameTime: timerExt ? 'measured in cases via gl.finish' : 'NOT_RUN',
+    cpuPrecomputeMs: +cpuTotalMs.toFixed(2),
+    cases
+  };
+  document.getElementById('out').textContent = JSON.stringify(window.__gpuThresholdResult, null, 2);
+</script>
+</body>
+</html>
