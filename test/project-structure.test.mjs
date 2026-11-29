@@ -110,8 +110,9 @@ test('零透明度覆盖层不参与绘制', () => {
 
 test('溶解材质按原材质去重，HUD 统计与背景色复用缓存', () => {
   const dissolve = read(join(SRC, 'dissolve-material.js'));
-  assert.match(dissolve, /cloneByOriginal/);
+  assert.match(dissolve, /cloneByKey/);
   assert.doesNotMatch(dissolve, /clones\.includes\(mat\)/);
+  assert.match(dissolve, /s4b_release_ex\(/);
   const modes = read(join(SRC, 'mode-controller.js'));
   assert.match(modes, /scratchBackground\.copy\(from\.background\)/);
   assert.doesNotMatch(modes, /from\.background\.clone\(\)\.lerp/);

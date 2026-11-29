@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { createAtlas } from './matrix-atlas.js';
 import { NOISE_GLSL } from './dissolve-material.js';
 import { LEGACY_MATRIX_DEFAULTS, resolveMatrixOptions, mappingMode } from './world/matrix-options.js';
+import { resolveDissolveOptions } from './world/dissolve-options.js';
 import {
   relativeMatrix,
   mat4Identity,
@@ -65,6 +66,12 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uDissolve;
   uniform float uTotalHeight;
   uniform float uBaseY;
+  uniform float uDissolveHeight;
+  uniform float uDissolveBaseY;
+  uniform float uDissolveNoiseScale;
+  uniform float uDissolveHeightWeight;
+  uniform float uDissolveNoiseWeight;
+  uniform float uDissolveSeedOffset;
   uniform float uMapping;
   uniform float uPlanarWidth;
   uniform vec3 uColor;
@@ -96,7 +103,10 @@ const FRAGMENT_SHADER = /* glsl */ `
   void main() {
     // 4C：字符随建筑同步溶解；坐标改用 Building Local，建筑平移/旋转后仍贴合
     float localY = vLocalPos.y - uBaseY;
-    if (uDissolve > s4b_release(vLocalPos - vec3(0.0, uBaseY, 0.0) - vLocalNormal * 0.25, uTotalHeight)) discard;
+    if (uDissolve > s4b_release_ex(
+      vLocalPos - vLocalNormal * 0.25,
+      uDissolveBaseY, uDissolveHeight, uDissolveNoiseScale,
+      uDissolveHeightWeight, uDissolveNoiseWeight, uDissolveSeedOffset)) discard;
     // 水平面（退台平台、屋面、裙楼顶面）不绘制字符
     if (abs(vLocalNormal.y) > uNormalGate) discard;
 
@@ -209,6 +219,10 @@ export function createMatrixEffect({ scene, generator, building = null, options 
   });
   const ownsAtlas = !options.atlas;
   const atlas = options.atlas || createAtlas({ seed: cfg.seed });
+  const dissolveCfg = resolveDissolveOptions(options.dissolve || building?.dissolve || {}, {
+    height: cfg.totalHeight,
+    baseY: cfg.baseY
+  });
 
   const uniforms = {
     uTime: { value: 0 },
@@ -225,6 +239,12 @@ export function createMatrixEffect({ scene, generator, building = null, options 
     uDissolve: { value: 0 },
     uTotalHeight: { value: cfg.totalHeight },
     uBaseY: { value: cfg.baseY },
+    uDissolveHeight: { value: dissolveCfg.height },
+    uDissolveBaseY: { value: dissolveCfg.baseY },
+    uDissolveNoiseScale: { value: dissolveCfg.noiseScale },
+    uDissolveHeightWeight: { value: dissolveCfg.heightWeight },
+    uDissolveNoiseWeight: { value: dissolveCfg.noiseWeight },
+    uDissolveSeedOffset: { value: dissolveCfg.seedOffset },
     uMapping: { value: cfg.mappingMode },
     uPlanarWidth: { value: cfg.planarWidth },
     uColor: { value: new THREE.Color(cfg.color) },
