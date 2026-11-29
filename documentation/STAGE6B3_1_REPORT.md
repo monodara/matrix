@@ -3,6 +3,7 @@
 > 状态：已实施并实测，等待人工验收。
 > 日期：2026-11-29
 > 授权：仅精度与契约补充修正；未实施 Stage 6B.4、ModeController/AppShell/WorldShell 迁移或第二栋真实地标。
+> 本阶段提交：`1efa37b`；历史提交见 `reports/STAGE6B3_1_TEST_REPORT.md` §7。
 
 ## 1. P0 根因与修正
 

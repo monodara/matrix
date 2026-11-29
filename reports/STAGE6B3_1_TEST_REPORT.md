@@ -70,5 +70,5 @@ FAIL 原因：hash wrap 边界（fract≈1）CPU/GLSL 单精度舍入方向不�
 
 ## 7. Git 提交 ID
 
-- 前置与主体提交将在 Stage 6B.3.1 提交后记录（见最终答复与 `AGENTS.md`）。
+- Stage 6B.3.1：`1efa37b`（`fix(stage6b3_1): match CPU dissolve threshold to GLSL float32 exactly`）。
 - 历史：6B.3 前置 `0c40d6a`、主体 `9192a6f`。
