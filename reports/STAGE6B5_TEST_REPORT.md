@@ -59,7 +59,7 @@ Stage 5 固定条件四模式：Day 27/752,402/0、Night 31/871,670/0、Geometry
 ## 6. Git 提交 ID
 
 - Stage 6B.4 补充：`b28de4f`
-- Stage 6B.5：待记录。
+- Stage 6B.5：`b0e13eb`（`feat(stage6b5): generalize AppShell with bounds and lifecycle contracts`）。
 - 历史：6B.4 `8381ea9`、6B.3.2 `3b6bb2a`。
 
 ## 7. NOT_RUN / 技术债
