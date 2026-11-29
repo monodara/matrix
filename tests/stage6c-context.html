@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stage 6C prerequisite: WebGL context / lifecycle verification</title>
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                 "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="loader"></div>
+  <div id="hud-mode"></div><div id="hud-height"></div><div id="hud-setbacks"></div>
+  <div id="hud-model-tris"></div><div id="hud-tris"></div><div id="hud-fps"></div>
+  <div id="hud-cam"></div><div id="hud-particles"></div>
+  <pre id="out">loading…</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { AppShell } from '/src/app-shell.js?v=6cctx';
+
+    const viewport = document.getElementById('viewport');
+    function options(extra = {}) {
+      return {
+        generic: true,
+        settings: {
+          render: { antialias: false, shadows: false, maxPixelRatio: 1 },
+          camera: { autoFit: true },
+          site: { groundSize: 1000 }
+        },
+        ...extra
+      };
+    }
+    function makeShell(extra) {
+      const shell = new AppShell(viewport, {}, options(extra));
+      shell.init();
+      return shell;
+    }
+
+    const results = {};
+
+    // 1) 正常生命周期 20 次：创建 → 渲染一帧 → dispose
+    const normal = { canvases: [], contexts: 0, disposed: 0 };
+    for (let i = 0; i < 20; i++) {
+      const shell = makeShell();
+      shell._frame();
+      normal.contexts += shell.renderer.getContext().isContextLost() ? 1 : 0;
+      shell.dispose();
+      normal.disposed += shell.disposed ? 1 : 0;
+      normal.canvases.push(viewport.querySelectorAll('canvas').length);
+    }
+    results.normal = { lostDuringRun: normal.contexts, disposed: normal.disposed, maxCanvas: Math.max(...normal.canvases), finalCanvas: normal.canvases.at(-1) };
+
+    // 2) 快速压力 20 次：创建 → 立即 dispose
+    const rapid = { canvases: [] };
+    for (let i = 0; i < 20; i++) {
+      const shell = makeShell();
+      shell.dispose(); shell.dispose();
+      rapid.canvases.push(viewport.querySelectorAll('canvas').length);
+    }
+    results.rapid = { maxCanvas: Math.max(...rapid.canvases), finalCanvas: rapid.canvases.at(-1) };
+
+    // 3) 外部注入 Renderer：AppShell 不得 dispose / forceContextLoss / 移除 canvas
+    const external = new THREE.WebGLRenderer({ antialias: false });
+    external.setSize(64, 64);
+    const injectedShell = new AppShell(viewport, {}, options({ renderer: external }));
+    injectedShell.init();
+    injectedShell._frame();
+    injectedShell.dispose();
+    results.externalRenderer = {
+      contextLost: external.getContext().isContextLost(),
+      disposedFlag: !!external.__disposed,
+      canvasInDom: !!external.domElement.parentNode,
+      shellRendererNull: injectedShell.renderer === null
+    };
+    external.dispose();
+    external.forceContextLoss?.();
+
+    // 4) 初始化失败清理：hook 抛错 → 外部捕获 → dispose
+    let threw = false;
+    const failing = new AppShell(viewport, {
+      setup() { throw new Error('forced setup failure'); }
+    }, options());
+    try { failing.init(); } catch (e) { threw = /forced setup failure/.test(e.message); }
+    failing.dispose();
+    results.initFailure = {
+      threw, disposed: failing.disposed, rendererNull: failing.renderer === null,
+      canvas: viewport.querySelectorAll('canvas').length
+    };
+
+    window.__contextResult = results;
+    document.getElementById('out').textContent = JSON.stringify(results, null, 2);
+  </script>
+</body>
+</html>

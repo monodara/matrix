@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stage 6C prerequisite: camera frustum verification</title>
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                 "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="viewport" style="width:800px;height:696px"></div>
+  <div id="loader"></div>
+  <div id="hud-mode"></div><div id="hud-height"></div><div id="hud-setbacks"></div>
+  <div id="hud-model-tris"></div><div id="hud-tris"></div><div id="hud-fps"></div>
+  <div id="hud-cam"></div><div id="hud-particles"></div>
+  <pre id="out">loading…</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { AppShell } from '/src/app-shell.js?v=6cfrustum';
+    import { boundsCenter } from '/src/world/bounds.js?v=6cfrustum';
+
+    function makeBuilding(id, position, rotationY, height, baseY) {
+      const root = new THREE.Group();
+      root.name = id; root.position.fromArray(position); root.rotation.y = rotationY;
+      const half = 20;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(half * 2, height, half * 2), new THREE.MeshBasicMaterial());
+      mesh.position.y = baseY + height / 2; root.add(mesh); root.updateMatrixWorld(true);
+      return {
+        id, root, placement: { position, rotationY },
+        bounds: { min: [-half, baseY, -half], max: [half, baseY + height, half] },
+        height, baseY, stats: { triangles: 12, vertices: 24 }
+      };
+    }
+
+    function makeShell(buildings, aspect) {
+      const shell = new AppShell(document.getElementById('viewport'), {}, {
+        generic: true, buildings,
+        settings: {
+          render: { antialias: false, shadows: false, maxPixelRatio: 1 },
+          camera: { autoFit: true, framing: { padding: 1.7 } },
+          site: { groundSize: 16000 },
+          shadow: { extent: 500, maxExtent: 1000 }
+        }
+      });
+      shell.init();
+      shell.renderer.setAnimationLoop(null);
+      if (aspect) { shell.camera.aspect = aspect; shell.camera.updateProjectionMatrix(); shell.refocus(); }
+      return shell;
+    }
+
+    function ndcCoverage(shell) {
+      shell.camera.updateMatrixWorld(true);
+      shell.camera.updateProjectionMatrix();
+      const out = [];
+      for (const b of shell.bounds.buildingWorld || []) {
+        for (const x of [b.min[0], b.max[0]]) {
+          for (const y of [b.min[1], b.max[1]]) {
+            for (const z of [b.min[2], b.max[2]]) {
+              const p = new THREE.Vector3(x, y, z).project(shell.camera);
+              out.push([p.x, p.y, p.z]);
+            }
+          }
+        }
+      }
+      const maxAbsX = Math.max(...out.map(p => Math.abs(p[0])));
+      const maxAbsY = Math.max(...out.map(p => Math.abs(p[1])));
+      const behind = out.filter(p => p[2] < -1 || p[2] > 1).length;
+      return { maxAbsX: +maxAbsX.toFixed(4), maxAbsY: +maxAbsY.toFixed(4), behind, corners: out.length };
+    }
+
+    const results = {};
+    const cases = [
+      ['landscape', [makeBuilding('L', [0, 0, 0], 0, 120, 0)], 16 / 9],
+      ['portrait', [makeBuilding('P', [0, 0, 0], 0, 120, 0)], 9 / 16],
+      ['tall', [makeBuilding('T', [100, 5, -40], 0, 600, 5)], 4 / 3],
+      ['distant', [makeBuilding('D1', [1000, 0, 0], Math.PI / 2, 100, 0), makeBuilding('D2', [-1000, 0, 0], 0, 80, 20)], 16 / 9]
+    ];
+    for (const [name, buildings, aspect] of cases) {
+      const shell = makeShell(buildings, aspect);
+      const agg = shell.bounds.sceneAggregate;
+      const expectedCenter = boundsCenter(agg);
+      results[name] = {
+        target: shell.controls.target.toArray().map(v => +v.toFixed(3)),
+        expectedCenter: expectedCenter.map(v => +v.toFixed(3)),
+        ndc: ndcCoverage(shell)
+      };
+      shell.dispose();
+    }
+
+    // 动态 Bounds 更新不得覆盖用户相机操作
+    {
+      const b = makeBuilding('dyn', [0, 0, 0], 0, 120, 0);
+      const shell = makeShell([b]);
+      const before = {
+        position: shell.camera.position.toArray(),
+        target: shell.controls.target.toArray()
+      };
+      b.bounds = { min: [-40, 0, -40], max: [40, 900, 40] };
+      shell._updateBounds();
+      shell._frame(); shell._frame();
+      results.dynamicBounds = {
+        before,
+        afterPosition: shell.camera.position.toArray(),
+        afterTarget: shell.controls.target.toArray(),
+        aggregate: shell.bounds.sceneAggregate
+      };
+      shell.dispose();
+    }
+
+    window.__frustumResult = results;
+    document.getElementById('out').textContent = JSON.stringify(results, null, 2);
+  </script>
+</body>
+</html>

@@ -12,6 +12,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { CONFIG, createRng } from './config.js';
 import { BUILDING_GENERATORS } from './burj-generator-stage2-final.js';
+import { resolveAppSettings } from './world/app-settings.js';
 import {
   normalizeBounds, transformBuildingBounds, aggregateBounds,
   boundsCenter, boundsSize, cameraFraming, particleAnimationBounds
@@ -59,17 +60,7 @@ export class AppShell {
     this.container = container;
     this.hooks = hooks;
     this.options = options || {};
-    const s = this.options.settings || {};
-    this.settings = {
-      seed: Number.isFinite(s.seed) ? s.seed : CONFIG.seed,
-      building: s.building || CONFIG.building,
-      render: { ...CONFIG.render, ...(s.render || {}) },
-      environment: { ...CONFIG.environment, ...(s.environment || {}) },
-      camera: { ...CONFIG.camera, ...(s.camera || {}) },
-      site: { ...CONFIG.site, ...(s.site || {}) },
-      geometry: { ...CONFIG.geometry, ...(s.geometry || {}) },
-      shadow: s.shadow || null
-    };
+    this.settings = resolveAppSettings(this.options, CONFIG);
     this.generic = this.options.generic === true || Array.isArray(this.options.buildings);
     this.buildingInstances = Array.isArray(this.options.buildings) ? this.options.buildings : [];
     this.bounds = {
@@ -117,6 +108,7 @@ export class AppShell {
 
     this._onResize = this._onResize.bind(this);
     this._onVisibilityChange = () => { this.hidden = !!document.hidden; };
+    this._onContextMenu = (e) => e.preventDefault();
     this._onKeyDown = (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       this.hooks.keyDown?.(this, e);
@@ -175,7 +167,7 @@ export class AppShell {
     if (!this.generic || !this.bounds.sceneAggregate) return false;
     const framing = cameraFraming(
       this.bounds.sceneAggregate,
-      Math.max(0.1, window.innerWidth / Math.max(1, window.innerHeight)),
+      Math.max(0.1, this.camera?.aspect ?? (window.innerWidth / Math.max(1, window.innerHeight))),
       this.settings.camera.fov,
       this.settings.camera.framing || {}
     );
@@ -206,16 +198,24 @@ export class AppShell {
   /* ---------------------------------------------------------------- */
   _initRenderer() {
     let renderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: this.settings.render.antialias,
-        powerPreference: 'high-performance'
-      });
-    } catch (err) {
-      throw new Error('无法创建 WebGLRenderer：' + (err && err.message ? err.message : err));
+    const injected = this.options.renderer || null;
+    if (injected) {
+      // 外部注入的 Renderer：AppShell 只借用，不负责 dispose / forceContextLoss / 移除 canvas。
+      renderer = injected;
+      this.ownsRenderer = false;
+    } else {
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: this.settings.render.antialias,
+          powerPreference: 'high-performance'
+        });
+      } catch (err) {
+        throw new Error('无法创建 WebGLRenderer：' + (err && err.message ? err.message : err));
+      }
+      this.ownsRenderer = true;
     }
     if (!renderer.capabilities.isWebGL2) {
-      renderer.dispose();
+      if (this.ownsRenderer) renderer.dispose();
       throw new Error('当前环境未提供 WebGL 2.0 上下文。');
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.settings.render.maxPixelRatio));
@@ -226,7 +226,7 @@ export class AppShell {
     renderer.shadowMap.enabled = this.settings.render.shadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
-    this.container.appendChild(renderer.domElement);
+    if (this.ownsRenderer) this.container.appendChild(renderer.domElement);
     this.renderer = renderer;
   }
 
@@ -617,7 +617,10 @@ export class AppShell {
   _initControls() {
     const c = this.settings.camera;
     const controls = new OrbitControls(this.camera, this.renderer.domElement);
-    controls.target.set(c.target[0], c.target[1], c.target[2]);
+    // 自动适配时必须使用 _initCamera 解析出的 target；否则 Legacy 的 [0,330,0]
+    // 会覆盖 Bounds 中心，且随后 _constrainCamera 会把它钳到建筑高度上限。
+    const resolvedTarget = this._initialCamera?.target || c.target;
+    controls.target.set(resolvedTarget[0], resolvedTarget[1], resolvedTarget[2]);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.minDistance = c.minDistance;
@@ -713,19 +716,30 @@ export class AppShell {
   /** 限制平移范围，避免目标点/相机进入地下或远离场地 */
   _constrainCamera() {
     const target = this.controls.target;
+    const agg = this.bounds.sceneAggregate;
     const buildingHeight = this.generic
-      ? (this.bounds.sceneAggregate?.max[1] ?? this.settings.camera.defaultHeight ?? 100)
+      ? (agg?.max[1] ?? this.settings.camera.defaultHeight ?? 100)
       : Number(this.generator?.data?.totalHeight ?? this.generator?.data?.measuredHeight ?? 828);
+    const minY = this.generic ? Math.min(0, agg?.min[1] ?? 0) : 0;
     const maxY = buildingHeight + 50;
-    target.y = THREE.MathUtils.clamp(target.y, 0, maxY);
+    target.y = THREE.MathUtils.clamp(target.y, minY, maxY);
     const horiz = Math.hypot(target.x, target.z);
-    const maxR = this.settings.site.groundSize * 0.3;
+    // 通用路径：平移后的建筑必须仍可作为观察目标，不能钳回原点附近。
+    const maxR = this.generic && agg
+      ? Math.max(
+          this.settings.site.groundSize * 0.3,
+          Math.max(Math.abs(agg.min[0]), Math.abs(agg.max[0]), Math.abs(agg.min[2]), Math.abs(agg.max[2])) + 50
+        )
+      : this.settings.site.groundSize * 0.3;
     if (horiz > maxR) {
       const s = maxR / horiz;
       target.x *= s;
       target.z *= s;
     }
-    if (this.camera.position.y < 2) this.camera.position.y = 2;
+    const minCameraY = this.generic
+      ? (Number.isFinite(this.settings.camera.minY) ? this.settings.camera.minY : minY - 50)
+      : 2;
+    if (this.camera.position.y < minCameraY) this.camera.position.y = minCameraY;
     this._pushCameraOutOfBuilding();
   }
 
@@ -739,7 +753,7 @@ export class AppShell {
     window.addEventListener('keydown', this._onKeyDown);
     document.addEventListener('visibilitychange', this._onVisibilityChange);
     this.renderer.domElement.addEventListener('webglcontextlost', this._onContextLost, false);
-    this.renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.renderer.domElement.addEventListener('contextmenu', this._onContextMenu);
   }
 
   _onResize() {
@@ -843,6 +857,7 @@ export class AppShell {
     if (this.renderer) {
       this.renderer.setAnimationLoop(null);
       this.renderer.domElement.removeEventListener('webglcontextlost', this._onContextLost, false);
+      this.renderer.domElement.removeEventListener('contextmenu', this._onContextMenu);
     }
     if (this.controls) {
       this.controls.dispose();
@@ -869,9 +884,14 @@ export class AppShell {
       this.scene.clear();
     }
     if (this.renderer) {
-      this.renderer.dispose();
-      if (this.renderer.domElement.parentNode) {
-        this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+      if (this.ownsRenderer !== false) {
+        // 拥有的 Renderer：显式释放 GPU 上下文，避免频繁创建/销毁时
+        // 浏览器保留过多活跃 WebGL context。外部注入的 Renderer 不受影响。
+        try { this.renderer.forceContextLoss?.(); } catch (err) { console.warn('[AppShell] forceContextLoss 失败', err); }
+        this.renderer.dispose();
+        if (this.renderer.domElement.parentNode) {
+          this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+        }
       }
       this.renderer = null;
     }
