@@ -87,16 +87,23 @@ export function createBuildingRegistry() {
       usedInstanceIds.add(instanceId);
 
       const placement = normalizePlacement(options.placement);
-      const adapter = def.factory({
-        ...def.defaultParams,
-        ...options,
-        typeId,
-        instanceId,
-        placement
-      });
-      assertAdapterContract(adapter);
-      if (adapter.typeId !== typeId) {
-        throw new Error(`Adapter.typeId=${adapter.typeId} 与注册 typeId=${typeId} 不一致`);
+      let adapter;
+      try {
+        adapter = def.factory({
+          ...def.defaultParams,
+          ...options,
+          typeId,
+          instanceId,
+          placement
+        });
+        assertAdapterContract(adapter);
+        if (adapter.typeId !== typeId) {
+          throw new Error(`Adapter.typeId=${adapter.typeId} 与注册 typeId=${typeId} 不一致`);
+        }
+      } catch (err) {
+        // 工厂失败时不长期占用 instanceId；Registry 不创建资源，无需额外清理
+        usedInstanceIds.delete(instanceId);
+        throw err;
       }
 
       let disposed = false;

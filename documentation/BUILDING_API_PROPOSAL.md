@@ -181,3 +181,12 @@ create(id, options)        // → BuildingInstance（不含世界放置）
 ### 9.6 性能预算契约（本阶段只定义，不实现）
 
 全局预算指标：几何、实例、粒子、纹理、阴影、Draw Calls、CPU 帧时间、GPU 帧时间。Stage 6A 只保留字段与接口位置，不实现分配器。
+
+## 10. Stage 6A.1 审查澄清
+
+- **完整变换链**：`geometryPointToBuildingLocal(local, buildingMatrixWorld, meshMatrixWorld, instanceMatrix)` 使用 `inverseBuildingMatrixWorld × mesh.matrixWorld × instanceMatrix`；非实例几何省略 `instanceMatrix`。`meshMatrixWorld` 参数必须是 mesh 的世界矩阵。法线使用同一线性部分的逆转置。
+- **缩放**：首版完全禁止建筑缩放（含 uniform scale），`normalizePlacement()` 拒绝任何 `scale !== [1,1,1]`；不存在模糊的“均匀缩放可用”语义。实例矩阵自身的缩放由逆转置规则处理。
+- **Bounds**：`getBounds()` 默认返回保守设计边界（非真实几何、非工程尺寸）；`getBounds({precise:true})` 遍历表面顶点并换算到 Building Local，首版不展开实例几何。每次调用即时计算；`dispose()` 后引用失效。
+- **所有权**：Adapter 标记为 `ownership:'borrowed'`；同一 Generator 可被多个 Adapter 包装，但各自 `dispose()` 会重复委托，调用方需避免。Registry 只保留类型定义、`usedInstanceIds` 与工厂，不长期持有实例对象；`instanceId` 当前不可重用，工厂失败会释放预留 id。
+- **能力语义**：`night/wireframe/spire/matrixMapping` 的 false/null 表示未提供通用专用数据或通用实现，**不等于禁用功能**；Stage 5 仍使用 Generator 的 Burj 专用四模式路径。建筑数据能力与通用视觉能力分别声明。
+- **锁分级**：永久冻结锁（stage2 标签、Generator 哈希）、阶段性源码锁（视觉模块相对 stage5-accepted 零改动）、行为回归测试（四模式/演出/Day 统计）三类；6B 中仅获授权模块的阶段性锁可调整，其余不得削弱。

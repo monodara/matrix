@@ -12,7 +12,12 @@ import {
   buildingNormalToWorld,
   worldNormalToBuildingLocal,
   instancePointToBuildingLocal,
-  instanceNormalToBuildingLocal
+  instanceNormalToBuildingLocal,
+  mat4Identity,
+  mat4Multiply,
+  mat4Invert,
+  geometryPointToBuildingLocal,
+  geometryNormalToBuildingLocal
 } from '../src/world/legacy-adapter.js';
 import { createBuildingRegistry, assertAdapterContract } from '../src/world/building-registry.js';
 
@@ -29,8 +34,8 @@ class MockGenerator {
     this.disposeCount = 0;
     this.group = { name: 'mock-root', version: 0 };
     this.surfaces = [
-      { name: 'body', geometry: { attributes: { position: { count: 3 } } } },
-      { name: 'roof', geometry: { attributes: { position: { count: 3 } } } }
+      { name: 'body', geometry: { attributes: { position: { count: 2, array: new Float32Array([0, 0, 0, 10, 0, 0]) } } } },
+      { name: 'roof', geometry: { attributes: { position: { count: 1, array: new Float32Array([0, 300, 0]) } } } }
     ];
     this.withFacade = options.withFacade !== false;
     this.withStructure = options.withStructure !== false;
@@ -193,6 +198,62 @@ test('Registry：同类型多实例独立状态、不同摆放与共享类型工
   a.dispose();
   assert.equal(b.disposed, false);
   assert.throws(() => registry.create('mock', { instanceId: a.instanceId }), /instanceId 重复/);
+});
+
+test('坐标完整链：inverseBuildingMatrixWorld × mesh.matrixWorld × instanceMatrix', () => {
+  const t = mat4Identity().slice();
+  t[12] = 10; t[13] = 20; t[14] = 30;
+  const inv = mat4Invert(t);
+  const back = mat4Multiply(t, inv);
+  assert.ok(Array.from(back).every((v, i) => near(v, mat4Identity()[i])));
+
+  // building: R_y(90°) + 平移 100；mesh: 局部平移 5；instance: X 缩放 3
+  const c = 0, s = 1;
+  const building = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 100, 0, 0, 1];
+  const meshLocal = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1];
+  const meshWorld = mat4Multiply(building, meshLocal); // mesh.matrixWorld 必须是世界矩阵
+  const instance = [3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  assert.ok(nearArray(geometryPointToBuildingLocal([1, 0, 0], building, meshWorld, instance), [8, 0, 0]));
+  assert.ok(nearArray(geometryNormalToBuildingLocal([1, 0, 0], building, meshWorld, instance), [1 / 3, 0, 0]));
+  // 非实例几何省略 instanceMatrix
+  assert.ok(nearArray(geometryPointToBuildingLocal([1, 0, 0], building, meshWorld, null), [6, 0, 0]));
+});
+
+test('Bounds：保守边界与精确边界来源不同', () => {
+  const { adapter } = mockAdapter();
+  assert.deepEqual(adapter.getBounds(), { min: [-80, 0, -80], max: [80, 300, 80] });
+  const precise = adapter.getBounds({ precise: true });
+  assert.deepEqual(precise, { min: [0, 0, 0], max: [10, 300, 0] });
+  const mutated = adapter.getBounds({ precise: true });
+  mutated.max[1] = 0;
+  assert.equal(adapter.getBounds({ precise: true }).max[1], 300);
+});
+
+test('所有权：Adapter 借用 Generator，同一 Generator 可被多个 Adapter 包装', () => {
+  const gen = new MockGenerator();
+  const a = wrapLegacyGenerator(gen, { typeId: 'mock' });
+  const b = wrapLegacyGenerator(gen, { typeId: 'mock' });
+  assert.equal(a.ownership, 'borrowed');
+  assert.equal(b.ownership, 'borrowed');
+  a.dispose();
+  b.dispose();
+  assert.equal(gen.disposeCount, 2, '借用型 Adapter 各自委托，调用方需避免重复释放同一 Generator');
+});
+
+test('Registry：工厂失败后 instanceId 可重新使用', () => {
+  const registry = createBuildingRegistry();
+  let fail = true;
+  registry.register({
+    typeId: 'flaky',
+    factory: () => {
+      if (fail) throw new Error('factory failed');
+      return wrapLegacyGenerator(new MockGenerator(), { typeId: 'flaky' });
+    }
+  });
+  assert.throws(() => registry.create('flaky', { instanceId: 'same#id' }), /factory failed/);
+  fail = false;
+  const inst = registry.create('flaky', { instanceId: 'same#id' });
+  assert.equal(inst.instanceId, 'same#id');
 });
 
 test('Registry：声明可选能力但缺少方法时拒绝创建', () => {
