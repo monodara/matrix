@@ -103,10 +103,10 @@ Stage 5 四模式共享建筑与相机、平滑可中断切换已实现并通过
 
 - 缺陷：按 `2` 切 Night 同时把粒子类别过滤设为 `2`（podium），按 `1` 回 Day 又设为 `1`（spire）；之后解构只剩尖塔粒子，塔身消失但看不到扩散。未切换过 Night 时不会发生。
 - 修复：新增纯函数模块 `src/key-bindings.js`，裸数字 `1`–`4` 只切模式；类别过滤改用 `0`/`5`–`9`，`Shift`+`1`–`4` 过滤尖塔/裙楼/玻璃/裙楼玻璃。Stage 4 入口不受影响。
-- 验证：`test/key-bindings.test.mjs`（4 项）；浏览器实测切 Night→Day→P 后 `uCategoryFilter` 保持 −1，粒子覆盖全楼。
+- 验证：`test/key-bindings.test.mjs`（4 项）；浏览器实测切 Night→Day→P 后 `uCategoryFilter` 保持 −1，粒子覆盖全楼。用户目视确认解构效果恢复正常（2026-11-29）。
 
 ## 11. 2026-11-29 修复：Night 灯光在解构后残留
 
 - 缺陷：Night 窗格/光带/洗墙与 Geometry 线框是独立覆盖层，不参与溶解；建筑消失后灯光仍留在原地。
 - 修复：`mode-controller.js` 新增 `setShowProgress(value)`，把模式预设的基准透明度乘以 `showVisibilityScale(progress) = 1 - progress`；Stage 5 每帧把粒子进度传入。解构时覆盖层同步淡出，重组时恢复。
-- 验证：Night 下 progress 0 / 1 / 回到 0 时，窗格 opacity 分别为 1 / 0 / 1，group 可见性 true / false / true；新增 `showVisibilityScale` 单元测试与源码守卫，总计 24 项通过。
+- 验证：Night 下 progress 0 / 1 / 回到 0 时，窗格 opacity 分别为 1 / 0 / 1，group 可见性 true / false / true；新增 `showVisibilityScale` 单元测试与源码守卫，总计 24 项通过。用户已目视预览通过（2026-11-29）。

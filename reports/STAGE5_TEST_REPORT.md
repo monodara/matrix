@@ -128,5 +128,6 @@ Stage 5 四模式整合范围内测试通过并人工验收通过。
 | 重组回 progress=0 | 窗格 opacity 1，group 可见，mode 仍为 NIGHT | PASS |
 | `showVisibilityScale` | 0→1、0.5→0.5、1→0，越界与 NaN 有兜底 | PASS |
 | 单元测试 | 24/24 | PASS |
+| 用户目视预览 | Night 解构时灯光消失、重组后恢复 | PASS（2026-11-29） |
 
 性能基准、100 轮生命周期压测与跨浏览器 NOT_RUN 清单见 `reports/AUDIT_VERIFICATION.md`。
