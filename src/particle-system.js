@@ -260,6 +260,7 @@ export function createParticleSystem({ scene, generator, building = null, render
     min: [-80, baseY, -80],
     max: [80, baseY + height, 80]
   };
+  const initialGroupVisible = generator?.group?.visible !== false;
 
   const available = {
     surfaces: !!building?.surfaces || typeof generator?.getSurfaceGeometries === 'function',
@@ -658,8 +659,8 @@ export function createParticleSystem({ scene, generator, building = null, render
       if (geometry) geometry.dispose();
       if (material) material.dispose();
       dissolve.dispose();
-      if (visibility) visibility.setShowVisible(true);
-      else if (generator?.group) generator.group.visible = true;
+      if (visibility) visibility.setShowVisible(true); // 只释放演出标志，mode/debug 状态保持调用方原值
+      else if (generator?.group) generator.group.visible = initialGroupVisible;
       points = null; geometry = null; material = null;
       ready = false; preparing = false;
     }

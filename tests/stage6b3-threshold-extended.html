@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stage 6B.3.1 extended threshold tests</title>
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                 "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+<pre id="out">loading…</pre>
+<script type="module">
+  import * as THREE from 'three';
+  import { NOISE_GLSL } from '/src/dissolve-material.js?v=6b31f3';
+  import { releaseThreshold, resolveDissolveOptions } from '/src/world/dissolve-options.js?v=6b31f3';
+  import { createRng } from '/src/config.js';
+  import { BUILDING_GENERATORS } from '/src/burj-generator-stage2-final.js';
+
+  const renderer = new THREE.WebGLRenderer();
+  renderer.setSize(1, 1);
+  const floatOK = !!renderer.getContext().getExtension('EXT_color_buffer_float');
+  const uniforms = {
+    uPos: { value: null }, uSize: { value: new THREE.Vector2(1, 1) },
+    uBaseY: { value: 0 }, uHeight: { value: 828 },
+    uScale: { value: 0.03 }, uHW: { value: 0.75 }, uNW: { value: 0.25 }, uOff: { value: 0 }
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: 'void main(){gl_Position=vec4(position.xy,0.0,1.0);}',
+    fragmentShader: `precision highp float;
+      uniform sampler2D uPos; uniform vec2 uSize;
+      uniform float uBaseY,uHeight,uScale,uHW,uNW,uOff;
+      ${NOISE_GLSL}
+      void main(){
+        vec3 p=texture2D(uPos,gl_FragCoord.xy/uSize).xyz;
+        float v=s4b_release_ex(p,uBaseY,uHeight,uScale,uHW,uNW,uOff);
+        gl_FragColor=vec4(vec3(v),1.0);
+      }`,
+    depthTest: false, depthWrite: false
+  });
+  const scene = new THREE.Scene();
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+
+  function rngPoints(seed, count, baseY, height) {
+    const r = createRng(seed), pts = [];
+    for (let i = 0; i < count; i++) pts.push((r() * 2 - 1) * 160, baseY + r() * height, (r() * 2 - 1) * 160);
+    return pts;
+  }
+  function localYRange(seed, count, y0, y1) {
+    const r = createRng(seed), pts = [];
+    for (let i = 0; i < count; i++) pts.push((r() * 2 - 1) * 160, y0 + r() * (y1 - y0), (r() * 2 - 1) * 160);
+    return pts;
+  }
+  function boundaryPoints(scale, count) {
+    const pts = [];
+    for (let i = 0; i < count; i++) {
+      const k = (i % 9) - 4; // 噪声单元边界 q.x ∈ [-4,4]，保持在建筑坐标范围内
+      const base = k / scale;
+      const eps = (i % 2 ? 1 : -1) * 1e-4 / scale;
+      pts.push(base + eps, (i * 37) % 300, (i % 7 - 3) * 20);
+    }
+    return pts;
+  }
+  function criticalPoints(seed, count, height, baseY) {
+    const r = createRng(seed), pts = [];
+    for (let i = 0; i < count; i++) {
+      const y = baseY + height * (0.48 + r() * 0.04);
+      pts.push((r() * 2 - 1) * 160, y, (r() * 2 - 1) * 160);
+    }
+    return pts;
+  }
+  async function burjPoints() {
+    const G = BUILDING_GENERATORS['burj-khalifa'];
+    const g = new G({ seed: 20100104, radialSegments: 60 });
+    g.generate();
+    const s = g.sampleSurface(2000, 777);
+    const pts = [];
+    for (let i = 0; i < s.count; i++) pts.push(s.positions[i * 3], s.positions[i * 3 + 1], s.positions[i * 3 + 2]);
+    g.dispose();
+    return pts;
+  }
+
+  async function run(name, pts, cfg) {
+    const n = pts.length / 3;
+    const size = Math.ceil(Math.sqrt(n));
+    const data = new Float32Array(size * size * 4);
+    for (let i = 0; i < n; i++) { data[i * 4] = pts[i * 3]; data[i * 4 + 1] = pts[i * 3 + 1]; data[i * 4 + 2] = pts[i * 3 + 2]; }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.FloatType);
+    tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.needsUpdate = true;
+    uniforms.uPos.value = tex; uniforms.uSize.value.set(size, size);
+    const resolved = resolveDissolveOptions(cfg);
+    uniforms.uBaseY.value = resolved.baseY; uniforms.uHeight.value = resolved.height;
+    uniforms.uScale.value = resolved.noiseScale; uniforms.uHW.value = resolved.heightWeight;
+    uniforms.uNW.value = resolved.noiseWeight; uniforms.uOff.value = resolved.seedOffset;
+    mat.uniformsNeedUpdate = true;
+    const rt = new THREE.WebGLRenderTarget(size, size, { format: THREE.RGBAFormat, type: floatOK ? THREE.FloatType : THREE.UnsignedByteType });
+    renderer.setRenderTarget(rt); renderer.render(scene, new THREE.Camera());
+    const buf = floatOK ? new Float32Array(size * size * 4) : new Uint8Array(size * size * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, size, size, buf); renderer.setRenderTarget(null);
+    const diffs = [];
+    for (let i = 0; i < n; i++) {
+      const p = [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]];
+      const cpu = releaseThreshold(p, cfg);
+      const gpu = floatOK ? buf[i * 4] : buf[i * 4] / 255;
+      diffs.push({ d: Math.abs(cpu - gpu), mismatch: (cpu > 0.5) !== (gpu > 0.5), pos: p });
+    }
+    diffs.sort((a, b) => a.d - b.d);
+    const q = f => diffs[Math.floor(n * f)].d;
+    tex.dispose(); rt.dispose();
+    return {
+      name, count: n, config: resolved, floatOK,
+      mean: diffs.reduce((s, x) => s + x.d, 0) / n,
+      p95: q(0.95), p99: q(0.99), p999: q(0.999), max: diffs[n - 1].d,
+      overQuantization: diffs.filter(x => x.d > 1 / 255).length,
+      over01: diffs.filter(x => x.d > 0.01).length,
+      releaseMismatch: diffs.filter(x => x.mismatch).length,
+      worst: diffs[n - 1].pos.map(v => +v.toFixed(3))
+    };
+  }
+
+  const cases = [];
+  cases.push(await run('burj-surface', await burjPoints(), { height: 828, baseY: 0, seed: 0 }));
+  cases.push(await run('cube-baseY20', rngPoints(11, 3000, 20, 80), { height: 80, baseY: 20, seed: 5 }));
+  cases.push(await run('localY20-100', localYRange(23, 3000, 20, 100), { height: 80, baseY: 20, seed: 9 }));
+  cases.push(await run('negative-baseY', rngPoints(29, 3000, -30, 120), { height: 120, baseY: -30, seed: 9, noiseScale: 0.02 }));
+  cases.push(await run('custom-weights', rngPoints(31, 3000, 0, 632), { height: 632, seed: 17, noiseScale: 0.05, heightWeight: 0.6, noiseWeight: 0.4 }));
+  cases.push(await run('cell-boundaries', boundaryPoints(0.03, 2000), { height: 828, seed: 3 }));
+  cases.push(await run('release-critical', criticalPoints(47, 2000, 300, 10), { height: 300, baseY: 10, seed: 3 }));
+
+  window.__thresholdExtended = { floatOK, cases };
+  document.getElementById('out').textContent = JSON.stringify(window.__thresholdExtended, null, 2);
+</script>
+</body>
+</html>

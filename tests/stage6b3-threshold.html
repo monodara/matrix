@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stage 6B.3.1 CPU/GLSL threshold diagnostics</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <pre id="out">loading…</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { NOISE_GLSL, releaseThreshold, resolveDissolveOptions } from '/src/dissolve-material.js?v=6b31f3';
+    import { noise3D, hash31 } from '/src/world/dissolve-options.js?v=6b31f3';
+    import { createRng } from '/src/config.js';
+
+    const out = document.getElementById('out');
+    const payload = await fetch('/reports/stage6b3_1-threshold-inputs.json').then(r => r.json());
+    const cfg = resolveDissolveOptions(payload.config);
+    const N = payload.count, W = 100, H = 100;
+    const flat = new Float32Array(payload.positions);
+    const data = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) {
+      data[i * 4] = Math.fround(flat[i * 3]);
+      data[i * 4 + 1] = Math.fround(flat[i * 3 + 1]);
+      data[i * 4 + 2] = Math.fround(flat[i * 3 + 2]);
+    }
+
+    const renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setSize(W, H);
+    const gl = renderer.getContext();
+    const floatOK = !!gl.getExtension('EXT_color_buffer_float');
+    const type = floatOK ? THREE.FloatType : THREE.UnsignedByteType;
+    const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
+    tex.minFilter = tex.magFilter = THREE.NearestFilter;
+    tex.needsUpdate = true;
+
+    const uniforms = {
+      uPos: { value: tex }, uSize: { value: new THREE.Vector2(W, H) },
+      uBaseY: { value: cfg.baseY }, uHeight: { value: cfg.height },
+      uScale: { value: cfg.noiseScale }, uHW: { value: cfg.heightWeight },
+      uNW: { value: cfg.noiseWeight }, uOff: { value: cfg.seedOffset }
+    };
+    const bodies = [
+      'float v=s4b_release_ex(p,uBaseY,uHeight,uScale,uHW,uNW,uOff);gl_FragColor=vec4(vec3(v),1.0);',
+      'gl_FragColor=vec4(s4b_hash31(i+vec3(0.0,0.0,0.0)),s4b_hash31(i+vec3(1.0,0.0,0.0)),s4b_hash31(i+vec3(0.0,1.0,0.0)),s4b_hash31(i+vec3(1.0,1.0,0.0)));',
+      'gl_FragColor=vec4(s4b_hash31(i+vec3(0.0,0.0,1.0)),s4b_hash31(i+vec3(1.0,0.0,1.0)),s4b_hash31(i+vec3(0.0,1.0,1.0)),s4b_hash31(i+vec3(1.0,1.0,1.0)));',
+      'float n=s4b_noise3D(q);float nh=clamp((p.y-uBaseY)/max(uHeight,0.0001),0.0,1.0);gl_FragColor=vec4(n,nh,q.x,q.y);',
+      'gl_FragColor=vec4(q,fract(q.x));'
+    ];
+    const rt = new THREE.WebGLRenderTarget(W, H, { format: THREE.RGBAFormat, type, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    const mats = bodies.map((body) => new THREE.ShaderMaterial({
+      uniforms,
+      vertexShader: 'void main(){gl_Position=vec4(position.xy,0.0,1.0);}',
+      fragmentShader: `precision highp float;
+        uniform sampler2D uPos; uniform vec2 uSize;
+        uniform float uBaseY,uHeight,uScale,uHW,uNW,uOff;
+        ${NOISE_GLSL}
+        void main(){
+          vec3 p=texture2D(uPos,gl_FragCoord.xy/uSize).xyz;
+          vec3 q=vec3(p.x+uOff,p.y-uBaseY+uOff*0.7,p.z-uOff*0.3)*uScale;
+          vec3 i=floor(q);
+          ${body}
+        }`,
+      depthTest: false, depthWrite: false
+    }));
+
+    function render(mode) {
+      const scene = new THREE.Scene();
+      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mats[mode]));
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, new THREE.Camera());
+      const buf = floatOK ? new Float32Array(W * H * 4) : new Uint8Array(W * H * 4);
+      renderer.readRenderTargetPixels(rt, 0, 0, W, H, buf);
+      renderer.setRenderTarget(null);
+      return buf;
+    }
+
+    const gpuRelease = render(0);
+    const diffs = [];
+    for (let i = 0; i < N; i++) {
+      const p = [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]];
+      const cpu = releaseThreshold(p, cfg);
+      const gpu = floatOK ? gpuRelease[i * 4] : gpuRelease[i * 4] / 255;
+      diffs.push({ i, cpu, gpu, d: Math.abs(cpu - gpu), p });
+    }
+    const sorted = diffs.slice().sort((a, b) => b.d - a.d);
+    const worst = sorted.slice(0, 20).map(x => {
+      const p = x.p;
+      const q = [(p[0] + cfg.seedOffset) * cfg.noiseScale, (p[1] - cfg.baseY + cfg.seedOffset * 0.7) * cfg.noiseScale, (p[2] - cfg.seedOffset * 0.3) * cfg.noiseScale];
+      const ii = q.map(Math.floor), ff = q.map(v => v - Math.floor(v));
+      const cpuHash000 = hash31(ii[0], ii[1], ii[2]);
+      const cpuNoise = noise3D(q[0], q[1], q[2]);
+      return { index: x.i, pos: p, cpu: x.cpu, gpu: x.gpu, diff: x.d, q, lattice: ii, frac: ff, cpuHash000, cpuNoise };
+    });
+    for (const w of worst) w.gpuDebug = { release: gpuRelease[w.i * 4] };
+    // intermediates for worst 20 via extra passes
+    const h0 = render(1), h1 = render(2), mixpass = render(3), inputpass = render(4);
+    for (const w of worst) {
+      const o = w.i * 4;
+      w.gpuHashes = [h0[o], h0[o + 1], h0[o + 2], h0[o + 3], h1[o], h1[o + 1], h1[o + 2], h1[o + 3]];
+      w.gpuNoise = mixpass[o];
+      w.gpuNormalized = mixpass[o + 1];
+      w.gpuQ = [mixpass[o + 2], mixpass[o + 3], inputpass[o + 2]];
+    }
+
+    // 修正前 CPU 实现（double 精度），用于误差前后对比，不参与当前阈值计算
+    function legacyHash(x, y, z) {
+      let px = (x * 0.1031) % 1; if (px < 0) px += 1;
+      let py = (y * 0.1031) % 1; if (py < 0) py += 1;
+      let pz = (z * 0.1031) % 1; if (pz < 0) pz += 1;
+      const d = px * (py + 33.33) + py * (pz + 33.33) + pz * (px + 33.33);
+      px += d; py += d; pz += d;
+      const r = (px + py) * pz;
+      return ((r % 1) + 1) % 1;
+    }
+    function legacyNoise(x, y, z) {
+      const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+      let fx = x - ix, fy = y - iy, fz = z - iz;
+      fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+      const mix2 = (a, b, t) => a + (b - a) * t;
+      return mix2(mix2(mix2(legacyHash(ix, iy, iz), legacyHash(ix + 1, iy, iz), fx), mix2(legacyHash(ix, iy + 1, iz), legacyHash(ix + 1, iy + 1, iz), fx), fy),
+        mix2(mix2(legacyHash(ix, iy, iz + 1), legacyHash(ix + 1, iy, iz + 1), fx), mix2(legacyHash(ix, iy + 1, iz + 1), legacyHash(ix + 1, iy + 1, iz + 1), fx), fy), fz);
+    }
+    function legacyRelease(p) {
+      const q = [(p[0] + cfg.seedOffset) * cfg.noiseScale, (p[1] - cfg.baseY + cfg.seedOffset * 0.7) * cfg.noiseScale, (p[2] - cfg.seedOffset * 0.3) * cfg.noiseScale];
+      const n = legacyNoise(q[0], q[1], q[2]);
+      const nh = Math.max(0, Math.min(1, (p[1] - cfg.baseY) / cfg.height));
+      return Math.max(0, Math.min(1, (1 - nh) * cfg.heightWeight + n * cfg.noiseWeight));
+    }
+    const legacyDiffs = [];
+    for (let i = 0; i < N; i++) {
+      const p = [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]];
+      const d = Math.abs(legacyRelease(p) - gpuRelease[i * 4]);
+      legacyDiffs.push({ index: i, pos: p, legacy: legacyRelease(p), gpu: gpuRelease[i * 4], diff: d });
+    }
+    legacyDiffs.sort((a, b) => b.diff - a.diff);
+
+    const sortedDiffs = diffs.map(x => x.d).sort((a, b) => a - b);
+    const q = f => sortedDiffs[Math.floor(N * f)];
+    const result = {
+      floatOK, precision: floatOK ? 'float32 render target' : '8-bit RGBA target',
+      config: cfg,
+      mean: diffs.reduce((s, x) => s + x.d, 0) / N,
+      max: sortedDiffs[N - 1],
+      p95: q(0.95), p99: q(0.99), p999: q(0.999),
+      overQuantization: diffs.filter(x => x.d > 1 / 255).length,
+      over01: diffs.filter(x => x.d > 0.01).length,
+      releaseMismatch: diffs.filter(x => (x.cpu > 0.5) !== (x.gpu > 0.5)).length,
+      worst,
+      legacy: {
+        mean: legacyDiffs.reduce((s, x) => s + x.diff, 0) / N,
+        max: legacyDiffs[0].diff,
+        over01: legacyDiffs.filter(x => x.diff > 0.01).length,
+        worst20: legacyDiffs.slice(0, 20)
+      },
+      debugSample: h0 ? {
+        h0first: Array.from(h0.slice(0, 8)),
+        h1first: Array.from(h1.slice(0, 8)),
+        mixfirst: Array.from(mixpass.slice(0, 8)),
+        inputfirst: Array.from(inputpass.slice(0, 8)),
+        worstH0: h0 ? Array.from(h0.slice(sorted[0].i * 4, sorted[0].i * 4 + 4)) : null,
+        worstH1: h1 ? Array.from(h1.slice(sorted[0].i * 4, sorted[0].i * 4 + 4)) : null,
+        worstMix: mixpass ? Array.from(mixpass.slice(sorted[0].i * 4, sorted[0].i * 4 + 4)) : null
+      } : null
+    };
+    window.__thresholdResult = result;
+    out.textContent = JSON.stringify({ ...result, worst: result.worst.slice(0, 5) }, null, 2);
+  </script>
+</body>
+</html>

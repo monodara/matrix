@@ -81,6 +81,14 @@ test('state machine: full action matrix', () => {
   assert.equal(transitionFor(STATE.INTACT, ACTION.CANCEL), null);
 });
 
+test('stable ID: building namespace is external to Uint32 local id', () => {
+  const a = encodeStableId(0, 0), b = encodeStableId(0, 0);
+  assert.equal(a, b);
+  assert.equal(a >>> 0, a);
+  assert.notEqual(`A:0:0`, `B:0:0`); // 全局键由 instanceId 前缀区分，不塞入 Float32
+  assert.equal(Math.fround(0x01000000), Math.fround(0x01000001), 'Float32 无法区分相邻大 ID；GPU 属性必须保留 Uint32');
+});
+
 test('showVisibilityScale: overlays fade out with dissolve progress', () => {
   assert.equal(showVisibilityScale(0), 1);
   assert.equal(showVisibilityScale(0.5), 0.5);

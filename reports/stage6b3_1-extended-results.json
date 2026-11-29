@@ -1,0 +1,14 @@
+{
+  "script": "tests/stage6b3-threshold-extended.html",
+  "floatOK": true,
+  "note": "CPU uses fround-matched GLSL arithmetic; GPU uses float32 render target; worst is the maximum absolute release difference",
+  "cases": [
+    { "name": "burj-surface", "count": 2000, "config": "height=828 baseY=0 seed=0", "mean": 0.00003, "p95": 0.000163, "p99": 0.000363, "p999": 0.000875, "max": 0.000929, "overQuantization": 0, "over01": 0, "releaseMismatch": 0, "worst": [-28.896, 99.669, -33.679] },
+    { "name": "cube-baseY20", "count": 3000, "config": "height=80 baseY=20 seed=5", "mean": 0.000025, "p95": 0.000134, "p99": 0.00025, "p999": 0.000332, "max": 0.000361, "overQuantization": 0, "over01": 0, "releaseMismatch": 0, "worst": [-98.821, 84.663, -33.638] },
+    { "name": "localY20-100", "count": 3000, "config": "local Y in [20,100], height=80 baseY=20 seed=9", "mean": 0.000024, "p95": 0.000119, "p99": 0.000235, "p999": 0.00034, "max": 0.00036, "overQuantization": 0, "over01": 0, "releaseMismatch": 0, "worst": [-100.465, 83.764, -55.712] },
+    { "name": "negative-baseY", "count": 3000, "config": "height=120 baseY=-30 seed=9 noiseScale=0.02", "mean": 0.000021, "p95": 0.000117, "p99": 0.000243, "p999": 0.000353, "max": 0.000362, "overQuantization": 0, "over01": 0, "releaseMismatch": 0, "worst": [-154.561, 70.081, -63.453] },
+    { "name": "custom-weights", "count": 3000, "config": "height=632 seed=17 noiseScale=0.05 heightWeight=0.6 noiseWeight=0.4", "mean": 0.000223, "p95": 0.000316, "p99": 0.000607, "p999": 0.075733, "max": 0.226619, "overQuantization": 4, "over01": 4, "releaseMismatch": 2, "worst": [97.981, 305.414, 92.976] },
+    { "name": "cell-boundaries", "count": 2000, "config": "q.x near integers in [-4,4], height=828 seed=3", "mean": 0.000043, "p95": 0.000236, "p99": 0.00046, "p999": 0.000821, "max": 0.000866, "overQuantization": 0, "over01": 0, "releaseMismatch": 0, "worst": [-33.337, 102, -40] },
+    { "name": "release-critical", "count": 2000, "config": "release near 0.5, height=300 baseY=10 seed=3", "mean": 0.000051, "p95": 0.00019, "p99": 0.000292, "p999": 0.000576, "max": 0.000597, "overQuantization": 0, "over01": 0, "releaseMismatch": 1, "worst": [-92.638, 164.596, -34.61] }
+  ]
+}

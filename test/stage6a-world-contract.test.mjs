@@ -292,6 +292,20 @@ test('可见性：模式/调试/演出三个标志独立，演出隐藏 root 不
   assert.equal(v.visible, true);
 });
 
+test('可见性：三个标志的全部 8 种组合', () => {
+  const gen = new MockGenerator();
+  const v = createVisibilityController(gen);
+  const rows = [];
+  for (let mask = 0; mask < 8; mask++) {
+    const m = !!(mask & 1), d = !!(mask & 2), s = !!(mask & 4);
+    v.setModeVisible(m); v.setDebugVisible(d); v.setShowVisible(s);
+    const expected = m && d && s;
+    assert.equal(gen.group.visible, expected, `mask=${mask}`);
+    rows.push({ mask, mode: m, debug: d, show: s, visible: expected });
+  }
+  assert.equal(rows.length, 8);
+});
+
 test('Registry：声明可选能力但缺少方法时拒绝创建', () => {
   const registry = createBuildingRegistry();
   registry.register({
