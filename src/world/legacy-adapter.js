@@ -198,6 +198,34 @@ function hasFns(obj, names) {
   return !!obj && names.every((n) => typeof obj[n] === 'function');
 }
 
+// 防止两个“拥有型” Adapter 同时拥有同一 Generator
+const ownedGenerators = new WeakSet();
+
+/** 从表面几何计算 Building Local 边界（不含实例展开） */
+function geometryBounds(generator, fallbackHeight) {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  const building = generator.group?.matrixWorld?.elements || mat4Identity();
+  const list = generator.getSurfaceGeometries ? generator.getSurfaceGeometries() : [];
+  let found = false;
+  for (const surface of list) {
+    const pos = surface?.geometry?.attributes?.position;
+    if (!pos || !pos.array) continue;
+    const mesh = surface.matrixWorld?.elements || mat4Identity();
+    for (let i = 0; i < pos.array.length; i += 3) {
+      const p = geometryPointToBuildingLocal([pos.array[i], pos.array[i + 1], pos.array[i + 2]], building, mesh);
+      for (let k = 0; k < 3; k++) {
+        min[k] = Math.min(min[k], p[k]);
+        max[k] = Math.max(max[k], p[k]);
+      }
+      found = true;
+    }
+  }
+  if (found) return { min, max };
+  const r = Math.max(1, fallbackHeight / 4);
+  return { min: [-r, 0, -r], max: [r, fallbackHeight, r] };
+}
+
 /**
  * 把旧 Generator 包装为 BuildingAdapter。
  * @param {object} generator 现有生成器实例（不改其源码）
@@ -210,6 +238,13 @@ export function wrapLegacyGenerator(generator, meta = {}) {
   const Ctor = generator.constructor || {};
   const typeId = meta.typeId || Ctor.id || generator.data?.id || 'unknown';
   const displayName = meta.displayName || Ctor.displayName || typeId;
+  const ownership = meta.owned === true ? 'owned' : 'borrowed';
+  if (ownership === 'owned') {
+    if (ownedGenerators.has(generator)) {
+      throw new Error('同一 Generator 已被另一个拥有型 Adapter 拥有');
+    }
+    ownedGenerators.add(generator);
+  }
 
   let disposed = false;
   const facade = hasFns(generator, ['sampleFacade', 'getFacadeMeshes', 'setFacadeVisible', 'getFacadeInfo']);
@@ -230,7 +265,8 @@ export function wrapLegacyGenerator(generator, meta = {}) {
     typeId,
     displayName,
     tags: Object.freeze(Array.isArray(meta.tags) ? meta.tags.slice() : []),
-    ownership: 'borrowed', // 不拥有 Generator；同一 Generator 可被多个 Adapter 借用
+    ownership,
+    ownsGenerator: ownership === 'owned',
     capabilities,
 
     generate() { return generator.generate(); },
@@ -242,31 +278,12 @@ export function wrapLegacyGenerator(generator, meta = {}) {
     getBaseY() { return 0; },
     getBounds(options = {}) {
       const h = adapter.getHeight();
-      if (!options.precise) {
-        // 设计/保守边界：不是真实几何 bounds，也不是由 80 推导出的工程尺寸
+      // 80 m 是 Burj 专用保守设计边界；通用建筑不得继承该数值。
+      if (!options.precise && typeId === 'burj-khalifa') {
         return { min: [-80, 0, -80], max: [80, h, 80] };
       }
-      // 精确边界：遍历表面几何顶点；如有 matrixWorld 则换算到 Building Local。
-      // 本阶段不展开 instanceMatrix 的逐实例几何（留待 Stage 6B）。
-      const min = [Infinity, Infinity, Infinity];
-      const max = [-Infinity, -Infinity, -Infinity];
-      const building = generator.group?.matrixWorld?.elements || mat4Identity();
-      const list = generator.getSurfaceGeometries ? generator.getSurfaceGeometries() : [];
-      let found = false;
-      for (const surface of list) {
-        const pos = surface?.geometry?.attributes?.position;
-        if (!pos || !pos.array) continue;
-        const mesh = surface.matrixWorld?.elements || mat4Identity();
-        for (let i = 0; i < pos.array.length; i += 3) {
-          const p = geometryPointToBuildingLocal([pos.array[i], pos.array[i + 1], pos.array[i + 2]], building, mesh);
-          for (let k = 0; k < 3; k++) {
-            min[k] = Math.min(min[k], p[k]);
-            max[k] = Math.max(max[k], p[k]);
-          }
-          found = true;
-        }
-      }
-      return found ? { min, max } : { min: [-80, 0, -80], max: [80, h, 80] };
+      // 当前只覆盖表面几何，不是完整可渲染边界；不展开 instanceMatrix。
+      return geometryBounds(generator, h);
     },
     getSurfaces() {
       const list = generator.getSurfaceGeometries ? generator.getSurfaceGeometries() : [];
@@ -279,7 +296,8 @@ export function wrapLegacyGenerator(generator, meta = {}) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      if (generator.dispose) generator.dispose();
+      // borrowed Adapter 不得释放外部 Generator；owned Adapter 才负责其生命周期
+      if (ownership === 'owned' && generator.dispose) generator.dispose();
     }
   };
 

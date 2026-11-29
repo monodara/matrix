@@ -63,6 +63,8 @@ export function createBuildingRegistry() {
         displayName: definition.displayName || definition.typeId,
         tags: Object.freeze(Array.isArray(definition.tags) ? definition.tags.slice() : []),
         factory: definition.factory,
+        // 默认 Registry 工厂创建独立建筑，必须拥有其 Generator；包装外部实例时显式设为 false
+        ownsInstances: definition.ownsInstances !== false,
         defaultParams: Object.freeze({ ...(definition.defaultParams || {}) })
       });
       types.set(def.typeId, def);
@@ -94,14 +96,21 @@ export function createBuildingRegistry() {
           ...options,
           typeId,
           instanceId,
-          placement
+          placement,
+          owned: def.ownsInstances
         });
         assertAdapterContract(adapter);
         if (adapter.typeId !== typeId) {
           throw new Error(`Adapter.typeId=${adapter.typeId} 与注册 typeId=${typeId} 不一致`);
         }
+        if (def.ownsInstances && adapter.ownership !== 'owned') {
+          throw new Error(`Registry 实例要求 owned Adapter，实际为 ${adapter.ownership}`);
+        }
       } catch (err) {
-        // 工厂失败时不长期占用 instanceId；Registry 不创建资源，无需额外清理
+        // 工厂已创建但校验失败时，拥有型 Adapter 负责清理自己创建的资源
+        if (adapter && def.ownsInstances && typeof adapter.dispose === 'function') {
+          try { adapter.dispose(); } catch (disposeErr) { console.error(disposeErr); }
+        }
         usedInstanceIds.delete(instanceId);
         throw err;
       }

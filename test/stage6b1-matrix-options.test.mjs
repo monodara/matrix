@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEGACY_MATRIX_DEFAULTS, resolveMatrixOptions, mappingMode } from '../src/world/matrix-options.js';
+import { LEGACY_MATRIX_DEFAULTS, resolveMatrixOptions, mappingMode, normalizeHeight } from '../src/world/matrix-options.js';
 
 test('Stage 3/4/5 默认参数完全保留', () => {
   const cfg = resolveMatrixOptions();
@@ -41,4 +41,15 @@ test('映射模式与非法值兜底', () => {
 test('未注入高度时从 generator.data 读取', () => {
   const cfg = resolveMatrixOptions({}, { totalHeight: 300 });
   assert.equal(cfg.totalHeight, 300);
+});
+
+test('baseY 默认 0，非法值回退；归一化高度钳制到 [0,1]', () => {
+  assert.equal(resolveMatrixOptions().baseY, 0);
+  assert.equal(resolveMatrixOptions({ baseY: 50 }).baseY, 50);
+  assert.equal(resolveMatrixOptions({ baseY: NaN }).baseY, 0);
+  assert.equal(normalizeHeight(100, 40, 120), 0.5);
+  assert.equal(normalizeHeight(10, 40, 120), 0);
+  assert.equal(normalizeHeight(200, 40, 120), 1);
+  assert.equal(normalizeHeight(100, 40, 0), 0);
+  assert.equal(normalizeHeight(NaN, 0, 100), 0);
 });

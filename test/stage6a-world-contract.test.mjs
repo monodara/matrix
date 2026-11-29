@@ -80,7 +80,15 @@ class MockGenerator {
 
 function mockAdapter(options = {}) {
   const gen = new MockGenerator(options);
-  return { gen, adapter: wrapLegacyGenerator(gen, { typeId: 'mock', displayName: 'Mock Building', tags: ['mock'] }) };
+  return {
+    gen,
+    adapter: wrapLegacyGenerator(gen, {
+      typeId: options.typeId || 'mock',
+      displayName: 'Mock Building',
+      tags: ['mock'],
+      owned: options.owned === true
+    })
+  };
 }
 
 test('坐标：Building Local ↔ World 往返一致（平移 + Y 旋转）', () => {
@@ -122,10 +130,10 @@ test('Adapter：有幕墙/有楼层数据时声明对应能力并暴露方法', 
   assert.equal(typeof adapter.getTiers, 'function');
   assert.ok(Object.isFrozen(adapter.capabilities));
   assert.equal(adapter.getHeight(), 300);
-  assert.deepEqual(adapter.getBounds(), { min: [-80, 0, -80], max: [80, 300, 80] });
+  assert.deepEqual(adapter.getBounds(), { min: [0, 0, 0], max: [10, 300, 0] });
   const bounds = adapter.getBounds();
   bounds.min[0] = 999;
-  assert.equal(adapter.getBounds().min[0], -80, 'getBounds 必须返回新对象');
+  assert.equal(adapter.getBounds().min[0], 0, 'getBounds 必须返回新对象');
   const surfaces = adapter.getSurfaces();
   surfaces.pop();
   assert.equal(adapter.getSurfaces().length, 2, 'getSurfaces 必须返回数组拷贝');
@@ -144,7 +152,7 @@ test('Adapter：无幕墙/无楼层数据时能力为 false 且可选方法不�
 });
 
 test('Adapter：重复 generate 与重复 dispose 幂等', () => {
-  const { gen, adapter } = mockAdapter();
+  const { gen, adapter } = mockAdapter({ owned: true });
   const first = adapter.generate();
   const second = adapter.generate();
   assert.equal(gen.generateCount, 2);
@@ -157,7 +165,7 @@ test('Adapter：重复 generate 与重复 dispose 幂等', () => {
 
 test('Registry：类型注册、查询、重复注册保护与契约校验', () => {
   const registry = createBuildingRegistry();
-  const factory = () => mockAdapter().adapter;
+  const factory = () => mockAdapter({ owned: true }).adapter;
   const def = registry.register({ typeId: 'mock', displayName: 'Mock', tags: ['mock'], factory, defaultParams: { height: 300 } });
   assert.equal(registry.get('mock'), def);
   assert.equal(registry.has('mock'), true);
@@ -165,7 +173,7 @@ test('Registry：类型注册、查询、重复注册保护与契约校验', () 
   assert.throws(() => registry.register({ typeId: 'mock', factory }), /重复注册/);
   assert.throws(() => registry.register({ typeId: '', factory }), /typeId/);
   assert.throws(() => registry.create('missing'), /未注册/);
-  const { getBounds, ...rest } = mockAdapter().adapter;
+  const { getBounds, ...rest } = mockAdapter({ owned: true }).adapter;
   assert.equal(typeof getBounds, 'function');
   assert.throws(() => assertAdapterContract(rest), /getBounds/);
 });
@@ -175,7 +183,7 @@ test('Registry：同类型多实例独立状态、不同摆放与共享类型工
   let factoryCalls = 0;
   const factory = (opts) => {
     factoryCalls++;
-    return mockAdapter(opts).adapter;
+    return mockAdapter({ ...opts, owned: true }).adapter;
   };
   const def = registry.register({ typeId: 'mock', factory });
   const a = registry.create('mock', { placement: { position: [0, 0, 0], rotationY: 0 } });
@@ -219,25 +227,36 @@ test('坐标完整链：inverseBuildingMatrixWorld × mesh.matrixWorld × instan
   assert.ok(nearArray(geometryPointToBuildingLocal([1, 0, 0], building, meshWorld, null), [6, 0, 0]));
 });
 
-test('Bounds：保守边界与精确边界来源不同', () => {
-  const { adapter } = mockAdapter();
-  assert.deepEqual(adapter.getBounds(), { min: [-80, 0, -80], max: [80, 300, 80] });
-  const precise = adapter.getBounds({ precise: true });
+test('Bounds：80 m 保守边界仅 Burj 专用，通用建筑默认从几何计算', () => {
+  const generic = mockAdapter();
+  assert.deepEqual(generic.adapter.getBounds(), { min: [0, 0, 0], max: [10, 300, 0] });
+  const burj = mockAdapter({ typeId: 'burj-khalifa' });
+  assert.deepEqual(burj.adapter.getBounds(), { min: [-80, 0, -80], max: [80, 300, 80] });
+  const precise = generic.adapter.getBounds({ precise: true });
   assert.deepEqual(precise, { min: [0, 0, 0], max: [10, 300, 0] });
-  const mutated = adapter.getBounds({ precise: true });
+  const mutated = generic.adapter.getBounds({ precise: true });
   mutated.max[1] = 0;
-  assert.equal(adapter.getBounds({ precise: true }).max[1], 300);
+  assert.equal(generic.adapter.getBounds({ precise: true }).max[1], 300);
 });
 
-test('所有权：Adapter 借用 Generator，同一 Generator 可被多个 Adapter 包装', () => {
-  const gen = new MockGenerator();
-  const a = wrapLegacyGenerator(gen, { typeId: 'mock' });
-  const b = wrapLegacyGenerator(gen, { typeId: 'mock' });
-  assert.equal(a.ownership, 'borrowed');
-  assert.equal(b.ownership, 'borrowed');
-  a.dispose();
-  b.dispose();
-  assert.equal(gen.disposeCount, 2, '借用型 Adapter 各自委托，调用方需避免重复释放同一 Generator');
+test('所有权：owned 负责 Generator，borrowed 不得释放外部 Generator', () => {
+  const shared = new MockGenerator();
+  const b1 = wrapLegacyGenerator(shared, { typeId: 'mock' });
+  const b2 = wrapLegacyGenerator(shared, { typeId: 'mock' });
+  assert.equal(b1.ownership, 'borrowed');
+  assert.equal(b2.ownership, 'borrowed');
+  b1.dispose(); b1.dispose(); b2.dispose();
+  assert.equal(shared.disposeCount, 0, '借用型 Adapter 不得释放外部 Generator');
+
+  const ownGen = new MockGenerator();
+  const owned = wrapLegacyGenerator(ownGen, { typeId: 'mock', owned: true });
+  assert.equal(owned.ownership, 'owned');
+  assert.equal(owned.ownsGenerator, true);
+  owned.dispose(); owned.dispose();
+  assert.equal(ownGen.disposeCount, 1, 'owned dispose 幂等');
+
+  assert.throws(() => wrapLegacyGenerator(ownGen, { typeId: 'mock', owned: true }), /已被另一个拥有型 Adapter 拥有/);
+  assert.doesNotThrow(() => wrapLegacyGenerator(ownGen, { typeId: 'mock' }));
 });
 
 test('Registry：工厂失败后 instanceId 可重新使用', () => {
@@ -247,7 +266,7 @@ test('Registry：工厂失败后 instanceId 可重新使用', () => {
     typeId: 'flaky',
     factory: () => {
       if (fail) throw new Error('factory failed');
-      return wrapLegacyGenerator(new MockGenerator(), { typeId: 'flaky' });
+      return wrapLegacyGenerator(new MockGenerator(), { typeId: 'flaky', owned: true });
     }
   });
   assert.throws(() => registry.create('flaky', { instanceId: 'same#id' }), /factory failed/);
@@ -261,7 +280,7 @@ test('Registry：声明可选能力但缺少方法时拒绝创建', () => {
   registry.register({
     typeId: 'broken',
     factory: () => {
-      const adapter = mockAdapter().adapter;
+      const adapter = mockAdapter({ owned: true }).adapter;
       const broken = { ...adapter, capabilities: { ...adapter.capabilities, night: true } };
       return broken;
     }

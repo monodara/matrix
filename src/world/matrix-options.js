@@ -17,6 +17,7 @@ export const LEGACY_MATRIX_DEFAULTS = Object.freeze({
   normalGate: 0.5,
   span: 860,
   totalHeight: 828,
+  baseY: 0,
   mapping: 'azimuth',
   planarWidth: 120
 });
@@ -25,6 +26,15 @@ const MAPPING_MODES = Object.freeze({ azimuth: 0, planar: 1, uv: 2 });
 
 export function mappingMode(kind) {
   return MAPPING_MODES[kind] ?? 0;
+}
+
+/**
+ * Building Local 高度归一化：(localY - baseY) / height。
+ * 非法高度或零高度返回 0；超出范围钳制到 [0,1]（溶解阈值与字符行共用）。
+ */
+export function normalizeHeight(localY, baseY, height) {
+  if (!Number.isFinite(localY) || !Number.isFinite(baseY) || !Number.isFinite(height) || height <= 0) return 0;
+  return Math.max(0, Math.min(1, (localY - baseY) / height));
 }
 
 /**
@@ -39,6 +49,7 @@ export function resolveMatrixOptions(options = {}, source = {}) {
     ? injectedHeight
     : Number(source?.totalHeight ?? source?.height);
   cfg.totalHeight = Number.isFinite(height) && height > 0 ? height : LEGACY_MATRIX_DEFAULTS.totalHeight;
+  cfg.baseY = Number.isFinite(cfg.baseY) ? cfg.baseY : 0;
 
   if (options.deriveFromHeight) {
     cfg.span = +(cfg.totalHeight + (LEGACY_MATRIX_DEFAULTS.span - LEGACY_MATRIX_DEFAULTS.totalHeight)).toFixed(3);

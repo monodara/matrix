@@ -190,3 +190,10 @@ create(id, options)        // → BuildingInstance（不含世界放置）
 - **所有权**：Adapter 标记为 `ownership:'borrowed'`；同一 Generator 可被多个 Adapter 包装，但各自 `dispose()` 会重复委托，调用方需避免。Registry 只保留类型定义、`usedInstanceIds` 与工厂，不长期持有实例对象；`instanceId` 当前不可重用，工厂失败会释放预留 id。
 - **能力语义**：`night/wireframe/spire/matrixMapping` 的 false/null 表示未提供通用专用数据或通用实现，**不等于禁用功能**；Stage 5 仍使用 Generator 的 Burj 专用四模式路径。建筑数据能力与通用视觉能力分别声明。
 - **锁分级**：永久冻结锁（stage2 标签、Generator 哈希）、阶段性源码锁（视觉模块相对 stage5-accepted 零改动）、行为回归测试（四模式/演出/Day 统计）三类；6B 中仅获授权模块的阶段性锁可调整，其余不得削弱。
+
+## 11. 审查前置修正（Stage 6B.2 前）
+
+- **所有权**：`wrapLegacyGenerator(generator, {owned})` 只有 `owned:true` 时 `dispose()` 才释放 Generator；`borrowed` 绝不释放外部 Generator。Registry 工厂默认 `ownsInstances:true` 并要求 Adapter 为 owned；包装 Stage 5 已有 Generator 时须显式 `ownsInstances:false`。同一 Generator 不允许两个 owned Adapter（`WeakSet` 保护）。工厂部分创建失败时，owned Adapter 自行清理，Registry 释放预留 instanceId。
+- **Bounds**：80 m 保守边界仅作为 `burj-khalifa` 专用配置；通用建筑默认从表面几何计算。`precise:true` 当前只遍历表面顶点，不是完整可渲染边界，不展开 instanceMatrix；完整实例化边界留待 LOD/Selection 阶段。
+- **高度归一化**：统一 `normalizedHeight = (localY - baseY) / height`；`baseY` 默认 0（旧 Burj 行为不变）；非法 baseY 回退 0，非法/零高度回退 828，超出范围钳制到 `[0,1]`。Matrix 与 Dissolve 共用该规则。
+- **已知阶段**：Stage 1 归档入口标记 `KNOWN_FAIL`，不修改历史归档。Stage 6A.1 / 6B.1 commit 分别为 `2f50399` / `9a9e73b`。

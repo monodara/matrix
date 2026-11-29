@@ -64,6 +64,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uNormalGate;
   uniform float uDissolve;
   uniform float uTotalHeight;
+  uniform float uBaseY;
   uniform float uMapping;
   uniform float uPlanarWidth;
   uniform vec3 uColor;
@@ -94,7 +95,8 @@ const FRAGMENT_SHADER = /* glsl */ `
 
   void main() {
     // 4C：字符随建筑同步溶解；坐标改用 Building Local，建筑平移/旋转后仍贴合
-    if (uDissolve > s4b_release(vLocalPos - vLocalNormal * 0.25, uTotalHeight)) discard;
+    float localY = vLocalPos.y - uBaseY;
+    if (uDissolve > s4b_release(vLocalPos - vec3(0.0, uBaseY, 0.0) - vLocalNormal * 0.25, uTotalHeight)) discard;
     // 水平面（退台平台、屋面、裙楼顶面）不绘制字符
     if (abs(vLocalNormal.y) > uNormalGate) discard;
 
@@ -115,7 +117,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // 亮头上下都延伸尾迹（上方更亮），保证每列始终覆盖整栋楼、字符不断档
     float headY = mod(phase - uTime * speed, uSpan);
-    float signedDist = vLocalPos.y - headY;
+    float signedDist = localY - headY;
     float dist = abs(signedDist);
     float tailMeters = uTail * uRowHeight;
     if (dist > tailMeters) discard;
@@ -127,7 +129,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // 行坐标带时间项：图案行世界高度 = k*rowHeight - uTime*speed - phase，
     // 与亮头 headY = phase - uTime*speed 同向向下，字符与亮头同步（A1 修复）
-    float row = (vLocalPos.y + uTime * speed + phase) / uRowHeight;
+    float row = (localY + uTime * speed + phase) / uRowHeight;
     float rowIndex = floor(row);
     float rowFrac = fract(row);
 
@@ -222,6 +224,7 @@ export function createMatrixEffect({ scene, generator, building = null, options 
     uNormalGate: { value: cfg.normalGate },
     uDissolve: { value: 0 },
     uTotalHeight: { value: cfg.totalHeight },
+    uBaseY: { value: cfg.baseY },
     uMapping: { value: cfg.mappingMode },
     uPlanarWidth: { value: cfg.planarWidth },
     uColor: { value: new THREE.Color(cfg.color) },
@@ -332,6 +335,7 @@ export function createMatrixEffect({ scene, generator, building = null, options 
       if (Number.isFinite(patch.normalGate)) uniforms.uNormalGate.value = patch.normalGate;
       if (Number.isFinite(patch.color)) uniforms.uColor.value.set(patch.color);
       if (Number.isFinite(patch.totalHeight)) uniforms.uTotalHeight.value = patch.totalHeight;
+      if (Number.isFinite(patch.baseY)) uniforms.uBaseY.value = patch.baseY;
       if (patch.mapping !== undefined) uniforms.uMapping.value = mappingMode(patch.mapping);
       if (Number.isFinite(patch.planarWidth)) uniforms.uPlanarWidth.value = patch.planarWidth;
     },
