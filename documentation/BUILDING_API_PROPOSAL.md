@@ -1,6 +1,6 @@
 # Building API 提案（Stage 6 设计，PROPOSED）
 
-> 状态：**PROPOSED**。本轮不实现；所有接口名与签名为建议，需架构审查后确定。
+> 状态：**PROPOSED 设计已通过架构审查**。Stage 6A 步骤 0–1 已获批准；§9 为批准时纳入的补充合同，§3–§7 保留原始设计历史。步骤 2–6 未批准。
 > 依据：`documentation/API_CONTRACT.md`（实际源码导出）、`src/burj-generator-stage2-final.js:565-2086`、`src/matrix-effect.js`、`src/particle-system.js`、`src/mode-controller.js`。
 > 设计约束：不修改现有 Generator；不改变 Stage 1–5 入口行为；核心接口最小、可选能力显式声明。
 
@@ -142,3 +142,42 @@ create(id, options)        // → BuildingInstance（不含世界放置）
 - [ ] 缺失 `facade` / `structure` 时，Night/Geometry 不抛异常。
 - [ ] 所有采样数据均为局部坐标，世界变换只存在于 `BuildingInstance.root`。
 - [ ] 注册表支持按 id 查询能力，世界入口可据此决定创建哪些覆盖层。
+
+## 9. Stage 6A 补充合同（批准时纳入，保留上文设计历史）
+
+### 9.1 三种坐标空间
+
+| 空间 | 定义 | 用途 |
+|---|---|---|
+| Geometry Local | 生成器原始几何坐标，未经 `instanceMatrix` | 单位构件几何、顶点属性 |
+| Building Local | 建筑根部局部坐标；`instanceMatrix` 把 Geometry Local 变换到此空间 | Matrix / Dissolve / Particle 等建筑级效果、采样、包围盒 |
+| World | 城市世界坐标；`root.matrixWorld` 把 Building Local 变换到此空间 | 城市布局、世界扫描、相机、光照、选择 |
+
+转换规则：`world = root.matrixWorld * buildingLocal`；`buildingLocal = instanceMatrix * geometryLocal`（实例网格）。法线用 `getNormalMatrix(matrixWorld * instanceMatrix)`，不得假设均匀缩放。第一版只支持平移与绕 Y 旋转，**不支持非均匀缩放**。逆变换用 `root.matrixWorld` 的逆矩阵，不得简单“减去建筑中心”替代。
+
+### 9.2 建筑类型与实例
+
+- `typeId`：建筑类型（注册表中的静态键，如 `burj-khalifa`）。
+- `instanceId`：世界实例的唯一 id，同类型可有多个实例；粒子稳定 ID 使用实例内局部 ID + 世界级 `instanceId` 键，**不得把建筑数字前缀塞进单个 Float32 值**（24 位尾数会碰撞）。
+- Registry 只负责类型注册、工厂、查询与重复注册保护；World 负责实例创建、摆放、生命周期。
+
+### 9.3 核心必需能力与可选扩展
+
+必需：`generate()`、`getRoot()`、`getStats()`、`getSurfaces()`、`sampleSurface()`、`getHeight()`、`getBounds()`、`dispose()`、`typeId`。可选：`facade`、`structure`、`night`、`wireframe`、`matrixMapping`、`lod`、`selection`、`spire`。缺失可选能力时返回空结果或不创建对应覆盖层；**不得用 Burj 专用算法兜底**。
+
+### 9.4 资源与可变性
+
+- `generate()` 返回对象归建筑实例所有；调用方可摆放 root，但不得修改生成器内部几何/材质。
+- `dispose()` 幂等；效果模块先于建筑释放；共享 atlas / 噪声 GLSL 由世界级所有者管理，建筑只持有引用。
+- 重复初始化必须先释放旧资源；返回数组的拷贝语义按各方法合同，调用方不得假设可写。
+
+### 9.5 状态所有权
+
+- WorldShell 唯一拥有 Renderer、Scene、Camera 与主循环。
+- 世界环境控制器管理天空、曝光、环境反射与光照；单建筑视觉模块不得直接修改全局环境。
+- 阴影优先单建筑控制；必须禁用全局阴影时用幂等令牌引用计数，最后一个释放者恢复。
+- 演出期间锁定相关 LOD 与粒子目标；LOD 依据屏幕投影尺寸、选择状态与演出状态。
+
+### 9.6 性能预算契约（本阶段只定义，不实现）
+
+全局预算指标：几何、实例、粒子、纹理、阴影、Draw Calls、CPU 帧时间、GPU 帧时间。Stage 6A 只保留字段与接口位置，不实现分配器。

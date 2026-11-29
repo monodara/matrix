@@ -1,9 +1,16 @@
-# Stage 6 引擎迁移计划（PROPOSED，等待架构审查与开发授权）
+# Stage 6 引擎迁移计划（Stage 6A 步骤 0–1 已批准）
 
-> 状态：**PROPOSED**。本轮只审计与设计，未修改任何源码。
+> 状态：**原设计 PROPOSED 已通过外部架构审查**。用户于 2026-11-29 正式批准原计划**步骤 0（等价性锁）与步骤 1（Adapter + Registry 骨架）**；**步骤 2–6 未批准**，不得提前实施视觉模块参数化或开发第二栋真实建筑。
 > 日期：2026-11-29
 > 目标：在不破坏 Stage 1–5 与冻结基线的前提下，渐进建立可容纳多建筑的通用引擎。
 > 前置：`ENGINE_REUSABILITY_AUDIT.md`、`BUILDING_API_PROPOSAL.md`、`WORLD_ENGINE_ARCHITECTURE.md`。
+
+## 1A. 批准时纳入的补充架构约束（不重生成既有文档）
+
+- **坐标空间**：明确 Geometry Local、Building Local、World 三种空间。建筑级 Matrix / Dissolve / Particle 效果以 Building Local 为基础；世界级扫描、城市布局、相机、光照使用 World。不得仅靠“减去建筑中心”完成全部转换；必须明确 `matrixWorld`、`instanceMatrix`、建筑逆矩阵与法线变换规则。第一版只支持平移与绕 Y 轴旋转，暂不支持非均匀缩放。
+- **建筑接口**：区分核心必需能力与可选扩展能力；不得要求所有建筑有楼层、幕墙、退台、Y 形截面或尖塔；缺失可选能力必须明确降级，不得用哈利法塔专用算法作为通用回退。区分 `typeId` 与 `instanceId`；Registry 管类型与工厂，World 管实例；明确 `generate` / `dispose` / 重复初始化 / 资源所有权 / 返回对象可变性。
+- **状态所有权**：WorldShell 唯一拥有 Renderer、Scene、Camera 与主循环；世界环境控制器管理全局天空、曝光、环境反射与光照；单建筑视觉模块不得直接改全局环境。明确共享材质、字符图集、几何与实例 uniforms 所有权。未来阴影优先单建筑控制，必要时用幂等令牌管理全局阴影禁用请求。
+- **粒子与性能**：稳定粒子 ID 不得因建筑数字前缀造成 Float32 精度冲突；建筑 ID、随机 seed、局部粒子 ID 必须区分。未来 LOD 考虑屏幕投影尺寸、选择状态与演出状态，演出期间锁定相关 LOD 与粒子目标。全局预算预留几何、实例、粒子、纹理、阴影、Draw Calls、CPU/GPU 帧时间；**本阶段只定义契约，不实现这些后续系统**。
 
 ## 0. 硬约束（每步都必须满足）
 
@@ -24,26 +31,27 @@
 
 ## 2. 分步计划
 
-### 步骤 0：等价性锁（S，先做）
+### 步骤 0：等价性锁（S，已实施，独立提交）
 
 | 项 | 内容 |
 |---|---|
-| 文件 | 新增 `test/world-contract.test.mjs`（或扩展现有 `test/project-structure.test.mjs`） |
-| 内容 | 锁定：Generator 文件哈希未变；Stage 5 四入口 importmap/入口存在；Day 模式渲染统计 27 calls / 752,402 三角形；模式插值公式存在；可见性单一所有者；零透明度覆盖层剔除；18 项现有测试全过 |
-| 浏览器 | 保存 Stage 5 四模式截图与统计为基线（`screenshots/` 已有） |
+| 文件 | 新增 `test/stage6a-baseline.test.mjs`、`reports/stage6a-baseline-conditions.json`、8 张 `screenshots/stage6a-*.jpg`；新增/更新 `documentation/STAGE6A_REPORT.md`、`reports/STAGE6A_TEST_REPORT.md` |
+| 内容 | 锁定：Git 标签、Generator SHA-256、Day 27 calls / 752,402 三角形、四模式统计、固定条件、演出/反向/取消状态、已验收模块零改动 |
+| 浏览器 | 固定 800×696 / DPR 1 / Three 0.160.0、相机 `(760,210,1150)→(0,330,0)`、seed 20100104、quality mid、uTime=0；停止主循环后逐状态手动渲染并更新 HUD |
+| 结果 | 24 项原有测试全过；Day 实测 27 calls / 752,402 三角形，与计划一致；未为匹配数字修改渲染 |
 | 风险 | 低 |
-| 回滚 | 删除新增测试文件 |
+| 回滚 | `git revert <步骤0提交>`；不触碰基线标签 |
 
-### 步骤 1：Adapter + Registry 骨架（S）
+### 步骤 1：Adapter + Registry 骨架（S，已批准，独立提交）
 
 | 项 | 内容 |
 |---|---|
-| 新增 | `src/world/legacy-adapter.js`（`wrapLegacyGenerator`）、`src/world/building-registry.js`（注册/查询/创建） |
-| 不改 | Generator、Stage 1–5 入口、现有模块 |
-| 合同 | 按 `BUILDING_API_PROPOSAL.md` §3–§7；`wrapLegacyGenerator` 委托现有方法并补 `height/baseY/bounds/categories/center/capabilities` |
-| 验证 | Node 测试：包装后 Adapter 的 `getSurfaces/sampleSurface/getStats/generate/dispose` 与直接调用 Generator 结果一致 |
+| 新增 | `src/world/legacy-adapter.js`（`wrapLegacyGenerator`）、`src/world/building-registry.js`（类型注册/查询/创建/重复注册保护）、契约测试 |
+| 不改 | Generator、Stage 1–5 入口、Matrix/Dissolve/Particle/ModeController/AppShell 等现有实现 |
+| 合同 | 按 `BUILDING_API_PROPOSAL.md` §3–§7 与 §9 补充合同；只做适配、元数据、能力声明、坐标与资源契约，不复制生成逻辑 |
+| 验证 | 真实 Burj + mock 几何；有幕墙/无幕墙/无楼层数据/多实例/平移旋转/缺能力/重复 dispose/资源共享与独立状态 |
 | 风险 | 低（纯新增） |
-| 回滚 | 删除 `src/world/` |
+| 回滚 | `git revert <步骤1提交>`；删除 `src/world/` |
 
 ### 步骤 2：坐标与常量参数化（M，风险最高）
 
@@ -99,7 +107,7 @@
 
 | 类别 | 检查 |
 |---|---|
-| 静态 | `node --test test/*.test.mjs`（当前 18 项，逐步增加契约测试）；`node --check` 全部 JS；`node tools/sync-importmap.mjs --check` |
+| 静态 | `node --test test/*.test.mjs`（原有 24 项 + Stage 6A 新增契约/基线测试）；`node --check` 全部 JS；`node tools/sync-importmap.mjs --check` |
 | 接口 | Adapter 包装后与旧 Generator 的同名方法结果一致；缺失能力时降级不抛异常 |
 | 坐标 | 把建筑 root 平移/旋转后，字符列、溶解顺序、粒子目标仍与建筑一致（用 mock 几何对比） |
 | 等价性 | Stage 5 四模式截图 + 27 calls / 752,402 三角形 + HUD 文本一致 |

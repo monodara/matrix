@@ -1,0 +1,52 @@
+{
+  "date": "2026-11-29",
+  "stage": "Stage 5 accepted baseline (stage5-accepted tag)",
+  "entry": "index-stage5.html",
+  "browser": "OpenCode built-in Chromium (headless)",
+  "threeVersion": "0.160.0",
+  "viewport": { "width": 800, "height": 696, "dpr": 1 },
+  "camera": {
+    "position": [760, 210, 1150],
+    "target": [0, 330, 0],
+    "fov": 40,
+    "near": 1.5,
+    "far": 30000
+  },
+  "seed": 20100104,
+  "quality": "mid",
+  "particleCount": 60000,
+  "fixedUniforms": {
+    "matrixUTime": 0,
+    "particleUTime": 0,
+    "particleUFloatTime": 0
+  },
+  "animationLoop": "stopped; each state rendered once manually via renderer.render(scene, camera), then HUD updated",
+  "expectedDay": { "drawCalls": 27, "triangles": 752402, "points": 0 },
+  "modeStats": {
+    "DAY": { "drawCalls": 27, "triangles": 752402, "exposure": 0.55, "points": 0 },
+    "NIGHT": { "drawCalls": 31, "triangles": 871670, "exposure": 0.55, "points": 0 },
+    "GEOMETRY": { "drawCalls": 7, "triangles": 1182, "exposure": 0.3, "points": 0 },
+    "MATRIX": { "drawCalls": 24, "triangles": 287382, "exposure": 0.18, "points": 0 }
+  },
+  "showStats": {
+    "dissolve-50": { "state": "DISINTEGRATING", "progress": 0.5, "drawCalls": 28, "triangles": 752402, "points": 60000, "filter": -1 },
+    "particles": { "state": "PARTICLES", "progress": 1, "drawCalls": 28, "triangles": 752402, "points": 60000, "filter": -1 },
+    "mid-reverse": { "state": "REASSEMBLING", "progress": 0.5, "drawCalls": 28, "triangles": 752402, "points": 60000, "filter": -1 },
+    "cancel": { "state": "INTACT", "progress": 0, "drawCalls": 28, "triangles": 752402, "points": 60000, "filter": -1 }
+  },
+  "screenshots": [
+    "screenshots/stage6a-01-day.jpg",
+    "screenshots/stage6a-02-night.jpg",
+    "screenshots/stage6a-03-geometry.jpg",
+    "screenshots/stage6a-04-matrix.jpg",
+    "screenshots/stage6a-05-dissolve-50.jpg",
+    "screenshots/stage6a-06-particles.jpg",
+    "screenshots/stage6a-07-mid-reverse.jpg",
+    "screenshots/stage6a-08-cancel.jpg"
+  ],
+  "generatorSha256": "3447DDD44484F636C0AABCAC87F9BC6DAB6BDBA6BC59DACF28E3E6DE932F6C4A",
+  "baselineTags": {
+    "stage2-baseline": "bfdb2d33a7d07ce0e40be0ac7c21ffe0bbe64ccb",
+    "stage5-accepted": "794d2fb61f108ca55ad3b620e6054bddcd78cbbe"
+  }
+}
