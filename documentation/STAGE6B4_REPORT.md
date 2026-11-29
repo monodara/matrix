@@ -81,3 +81,12 @@ Stage 5 调用方不传 `building/environment`，继续使用 Legacy 路径，�
 ## 9. 结论
 
 Stage 6B.4 达成：建筑级 ModeController 支持通用建筑、多实例隔离、明确环境所有权、能力降级与幂等生命周期；Legacy Stage 5 四模式视觉不变。等待人工验收，不进入 Stage 6B.5。
+
+## 10. 前置补充验证（6B.4 审查要求）
+
+- 新增可重复脚本 `tests/stage6b4-mode-contract.html`，覆盖模式隔离、快速切换、过渡中断、重复模式请求、演出锁、环境所有权、能力缺失与 Registry 重复注册保护；结果 `window.__modeContractResult`。
+- 真实 Particle System 与 ModeController 联动：`src/main-stage5.js` 每帧调用 `setShowLock(particles.state !== 'INTACT')`；专项脚本用真实粒子 + 双实例验证 A 解构时锁 A、B 可切模式，Cancel 后 A 解锁并可再次切模式，销毁 A 后 B 保持运行。
+- 能力语义明确：`nightProfile` 缺失/畸形 → 空 Night 覆盖层；`wireframe` 缺失 → generic edges（本阶段未重写算法）；`wireframe` 提供 → custom；无覆盖层 → None。
+- environment 接口只负责请求/委托，没有全局写入所有权；实测全局 exposure 不变。
+- Night 固定条件截图重新生成；建筑区域差 1.0845/255、HUD 区域差 0.6388/255，来自 JPEG 编码与 HUD 文本，不是视觉回归。截图工具返回 JPEG，真正无损 PNG **NOT_RUN**。
+- **真实 Burj 尚未通过 Generic ModeController 完整四模式验证**；当前仅 Legacy Burj 回归通过。Burj 专用 Night/Geometry 能力接入通用控制器留到 Stage 6C，不得把 Legacy 通过描述为 Generic Burj 集成完成。

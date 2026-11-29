@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stage 6B.4 supplementary mode contract tests</title>
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                 "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+<pre id="out">loading…</pre>
+<script type="module">
+  import * as THREE from 'three';
+  import { createModeController, MODE } from '/src/mode-controller.js?v=6b4sup';
+  import { createParticleSystem } from '/src/particle-system.js?v=6b4sup';
+  import { createVisibilityController } from '/src/visibility-controller.js?v=6b4sup';
+  import { createBuildingRegistry } from '/src/world/building-registry.js?v=6b4sup';
+
+  const renderer = new THREE.WebGLRenderer();
+  renderer.setSize(1, 1);
+  const scene = new THREE.Scene();
+  const env = { applied: [], snapshot() { return {}; }, apply(from, to, t) { this.applied.push(t); } };
+  const globalBefore = { exposure: renderer.toneMappingExposure };
+
+  function makeBuilding(id, x, h, rot, caps) {
+    const root = new THREE.Object3D();
+    root.position.set(x, 0, 0); root.rotation.y = rot; scene.add(root); root.updateMatrixWorld(true);
+    const g = new THREE.BoxGeometry(40, h, 40);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+    m.position.y = h / 2; root.add(m); root.updateMatrixWorld(true);
+    const b = {
+      root, height: h, baseY: 0, instanceId: id,
+      surfaces: [{ name: 'box', geometry: g, matrixWorld: m.matrixWorld.elements.slice() }],
+      bounds: { min: [-20, 0, -20], max: [20, h, 20] },
+      getFacadeVisible: () => true,
+      setFacadeVisible() {}
+    };
+    if (caps === 'night') {
+      const pos = [0, h / 2, 20, 10, h / 2, 20];
+      b.nightProfile = { windows: { positions: new Float32Array(pos), normals: new Float32Array([0,0,1,0,0,1]) } };
+    }
+    if (caps === 'wire') b.wireframe = new Float32Array([0,0,0, 40,0,0, 40,h,0, 0,0,0]);
+    if (caps === 'malformed') b.nightProfile = { windows: { positions: new Float32Array(0) } };
+    return b;
+  }
+  function controller(b) {
+    return createModeController({ scene, generator: null, renderer, matrix: null, visibility: null, building: b, environment: env, options: { transitionDuration: 0.3 } });
+  }
+
+  const results = {};
+
+  // 1) 关键行为：快速切换、过渡中断、重复请求、隔离
+  {
+    const A = controller(makeBuilding('A', -200, 120, 0, 'night'));
+    const B = controller(makeBuilding('B', 300, 80, Math.PI / 2, 'wire'));
+    A.setMode(MODE.NIGHT); B.setMode(MODE.GEOMETRY);
+    A.update(0.05); const interrupted = A.mode;
+    A.setMode(MODE.MATRIX); const repeat = A.setMode(MODE.MATRIX);
+    for (let i = 0; i < 20; i++) { A.update(0.05); B.update(0.05); }
+    results.stateMachine = {
+      interrupted, repeatAccepted: repeat, A: A.mode, B: B.mode,
+      Atransitioning: A.transitioning, Btransitioning: B.transitioning
+    };
+    A.dispose(); B.dispose();
+  }
+
+  // 2) 真实 Particle System 与 ModeController 演出锁联动 + A/B 独立演出/Cancel/解锁/销毁
+  {
+    function makePair(id, x, h) {
+      const b = makeBuilding(id, x, h, 0, 'night');
+      const mc = controller(b);
+      const vis = createVisibilityController({ group: b.root });
+      const p = createParticleSystem({ scene, generator: { group: b.root, data: { id, totalHeight: h } }, build: undefined, building: b, renderer, visibility: vis, options: { particleCount: 800, seed: 7 } });
+      p.prepare();
+      return { b, mc, p, vis };
+    }
+    const A = makePair('PA', -200, 120), B = makePair('PB', 300, 80);
+    for (let i = 0; i < 500; i++) { if (A.p.ready && B.p.ready) break; await new Promise(r => setTimeout(r, 10)); }
+    A.p.setProgress(0.5); A.mc.setShowLock(A.p.state !== 'INTACT');
+    const lockA = { state: A.p.state, lock: A.mc.showLock, rejectA: A.mc.setMode(MODE.GEOMETRY), allowB: B.mc.setMode(MODE.NIGHT) };
+    B.p.setProgress(0.75); B.p.cancel(); for (let i = 0; i < 100; i++) B.p.update(0.05);
+    A.p.reassemble(); for (let i = 0; i < 100; i++) A.p.update(0.05);
+    A.mc.setShowLock(A.p.state !== 'INTACT');
+    const afterCancel = { A: A.p.state, B: B.p.state, A0: A.p.getStats().submittedPoints, B0: B.p.getStats().submittedPoints, lockA: A.mc.showLock, Bmode: B.mc.mode, acceptA: A.mc.setMode(MODE.GEOMETRY) };
+    A.p.dispose(); A.mc.dispose();
+    const afterDispose = { Aready: A.p.ready, Bstate: B.p.state, Bready: B.p.ready, Bmode: B.mc.mode };
+    B.p.dispose(); B.mc.dispose();
+    results.particleLock = { lockA, afterCancel, afterDispose };
+  }
+
+  // 3) 能力语义：malformed night / no wire / custom wire / empty
+  {
+    const malformed = controller(makeBuilding('mal', 0, 60, 0, 'malformed'));
+    malformed.setMode(MODE.NIGHT); for (let i = 0; i < 20; i++) malformed.update(0.05);
+    const none = controller(makeBuilding('none', 0, 60, 0, 'none'));
+    none.setMode(MODE.GEOMETRY); for (let i = 0; i < 20; i++) none.update(0.05);
+    const wire = controller(makeBuilding('wire', 0, 60, 0, 'wire'));
+    wire.setMode(MODE.GEOMETRY); for (let i = 0; i < 20; i++) wire.update(0.05);
+    results.capabilities = { malformedMode: malformed.mode, noneMode: none.mode, wireMode: wire.mode };
+    malformed.dispose(); none.dispose(); wire.dispose();
+  }
+
+  // 4) 环境所有权 + Registry 重复注册
+  {
+    const reg = createBuildingRegistry();
+    reg.register({ typeId: 'mock', factory: () => ({}) });
+    let dup = false; try { reg.register({ typeId: 'mock', factory: () => ({}) }); } catch (e) { dup = true; }
+    results.environment = {
+      globalUnchanged: renderer.toneMappingExposure === globalBefore.exposure,
+      envRequests: env.applied.length,
+      duplicateRegistrationRejected: dup
+    };
+  }
+
+  window.__modeContractResult = results;
+  document.getElementById('out').textContent = JSON.stringify(results, null, 2);
+</script>
+</body>
+</html>

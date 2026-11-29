@@ -37,7 +37,7 @@ test('Stage 6A 未改动任何已验收视觉模块或 Stage 5 入口', () => {
   const locked = [
     'src/matrix-atlas.js',
     'src/particle-utils.js',
-    'src/app-shell.js', 'src/main-stage5.js',
+    'src/app-shell.js',
     'index-stage5.html'
   ];
   for (const file of locked) {

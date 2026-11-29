@@ -71,3 +71,16 @@
 - Firefox/Safari/真机/Playwright/60 FPS：NOT_RUN。
 - Night/Geometry 专用粒子演出：未实现，沿用 Stage 4/5 降级行为。
 - 浮点 hash wrap、Vertex/Fragment GLSL 分歧、跨 GPU/浏览器确定性、GPU timer 性能：技术债/NOT_RUN。
+- 真正无损 PNG 截图：截图工具只返回 JPEG，NOT_RUN；已用建筑/HUD 分区像素差说明 1.0845/255 的来源。
+- 真实 Burj 的 Generic ModeController 四模式集成：NOT_RUN（留待 Stage 6C）。
+
+## 8. 补充验证（`tests/stage6b4-mode-contract.html`）
+
+| 检查 | 实测 | 结果 |
+|---|---|---|
+| 快速切换/中断/重复请求 | A 中断后进入 MATRIX，B 保持 GEOMETRY；重复请求返回 false | PASS |
+| 真实粒子演出锁联动 | A DISINTEGRATING → `showLock=true`，A.setMode 被拒；B 仍可切 NIGHT | PASS |
+| A/B 演出、Cancel、解锁、销毁 | Cancel 后 A/B 均 INTACT、0 points；A 解锁后可切 GEOMETRY；A dispose 后 B 仍 ready/INTACT/NIGHT | PASS |
+| 能力缺失语义 | malformed night / 无 wireframe / custom wireframe 均安全切换 | PASS |
+| environment 所有权 | 31 次请求但全局 exposure 未变 | PASS |
+| Registry 重复注册 | 拒绝 | PASS |

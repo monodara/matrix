@@ -100,8 +100,9 @@ boot((container) => new AppShell(container, {
       app.particles.prepare();
     }
     if (app.particles) app.particles.update(delta);
-    // 灯光/线框覆盖层随解构进度淡出，避免建筑消失后灯光仍留在原地
+    // 演出状态驱动模式锁；灯光/线框覆盖层随解构进度淡出
     if (app.modeController && app.particles) {
+      app.modeController.setShowLock(app.particles.state !== 'INTACT');
       app.modeController.setShowProgress(app.particles.progress);
     }
   },
