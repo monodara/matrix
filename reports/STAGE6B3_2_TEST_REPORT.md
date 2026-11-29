@@ -65,7 +65,7 @@ Vertex vs Fragment 同样出现最大 0.03–0.67 的分歧，证实同一 GLSL 
 
 ## 8. Git 提交 ID
 
-- Stage 6B.3.2：待记录。
+- Stage 6B.3.2：`3b6bb2a`（`test(stage6b32): validate GPU-authoritative dissolve threshold in isolation`）。
 - 历史：6B.3.1 `1efa37b`、6B.3 `9192a6f`。
 
 ## 9. NOT_RUN / 未授权

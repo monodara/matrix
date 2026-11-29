@@ -3,6 +3,7 @@
 > 状态：专项验证完成；**GPU 方案未满足全部验收目标，未并入正式视觉路径**，等待人工审查。
 > 日期：2026-11-29
 > 授权：仅 Stage 6B.3.2；未实施 Stage 6B.4，未改 Generator，未扩大重构。
+> 本阶段提交：`3b6bb2a`；历史提交见 `reports/STAGE6B3_2_TEST_REPORT.md` §8。
 
 ## 1. 审计：aRelease 的调用方
 
