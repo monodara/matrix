@@ -98,3 +98,5 @@ Stage 5 四模式整合范围内测试通过并人工验收通过。
 | 阴影失效 | 模式切换改变 `sun.castShadow` 时设置 `shadowMap.needsUpdate` | PASS（静态 + 运行时状态） |
 | `node --test test/*.test.mjs` | 13/13 | PASS |
 | `node tools/sync-importmap.mjs --check` | 5 个入口均为 three@0.160.0 | PASS |
+
+性能基准、100 轮生命周期压测与跨浏览器 NOT_RUN 清单见 `reports/AUDIT_VERIFICATION.md`。

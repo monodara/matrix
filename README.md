@@ -72,7 +72,7 @@ node --test test/*.test.mjs
 node tools/sync-importmap.mjs --check
 ```
 
-当前 13 项测试通过（状态机/稳定 ID/配额 + 项目结构、importmap 一致性与模式插值守卫）。浏览器/WebGL 行为仍以人工验收与各 `reports/STAGE*_TEST_REPORT.md` 为准；尚未引入 Playwright 自动化（见“已知限制”）。
+当前 13 项测试通过（状态机/稳定 ID/配额 + 项目结构、importmap 一致性与模式插值守卫）。浏览器实测、性能采样与 100 轮生命周期压测见 `reports/AUDIT_VERIFICATION.md`；各阶段人工验收见 `reports/STAGE*_TEST_REPORT.md`。本机 headless 环境存在约 32 FPS 上限，不能据此判断 60 FPS 目标。Firefox / Safari / 真机与 Playwright 自动化尚未运行（见“已知限制”）。
 
 ## 常用接口
 
