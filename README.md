@@ -73,7 +73,7 @@ node --test test/*.test.mjs
 node tools/sync-importmap.mjs --check
 ```
 
-当前 22 项测试通过（状态机/稳定 ID/配额 + 项目结构、importmap 一致性、模式插值、可见性单一所有者、覆盖层剔除、资源缓存、工程卫生与键位映射守卫）。浏览器实测、性能采样与 100 轮生命周期压测见 `reports/AUDIT_VERIFICATION.md`；各阶段人工验收见 `reports/STAGE*_TEST_REPORT.md`。本机 headless 环境存在约 32 FPS 上限，不能据此判断 60 FPS 目标。Firefox / Safari / 真机与 Playwright 自动化尚未运行（见“已知限制”）。
+当前 24 项测试通过（状态机/稳定 ID/配额 + 项目结构、importmap 一致性、模式插值、可见性单一所有者、覆盖层剔除与演出淡出、资源缓存、工程卫生与键位映射守卫）。浏览器实测、性能采样与 100 轮生命周期压测见 `reports/AUDIT_VERIFICATION.md`；各阶段人工验收见 `reports/STAGE*_TEST_REPORT.md`。本机 headless 环境存在约 32 FPS 上限，不能据此判断 60 FPS 目标。Firefox / Safari / 真机与 Playwright 自动化尚未运行（见“已知限制”）。
 
 ## 常用接口
 

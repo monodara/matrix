@@ -12,7 +12,8 @@ import {
   decodeStableId,
   allocateCounts,
   transitionFor,
-  settleState
+  settleState,
+  showVisibilityScale
 } from '../src/particle-utils.js';
 
 test('stable ID: encode/decode roundtrip and no collisions', () => {
@@ -78,6 +79,15 @@ test('state machine: full action matrix', () => {
   assert.deepEqual(transitionFor(STATE.PARTICLES, ACTION.TOGGLE), { state: STATE.REASSEMBLING, target: 0 });
   assert.deepEqual(transitionFor(STATE.PARTICLES, ACTION.CANCEL), { state: STATE.REASSEMBLING, target: 0 });
   assert.equal(transitionFor(STATE.INTACT, ACTION.CANCEL), null);
+});
+
+test('showVisibilityScale: overlays fade out with dissolve progress', () => {
+  assert.equal(showVisibilityScale(0), 1);
+  assert.equal(showVisibilityScale(0.5), 0.5);
+  assert.equal(showVisibilityScale(1), 0);
+  assert.equal(showVisibilityScale(2), 0);
+  assert.equal(showVisibilityScale(-1), 1);
+  assert.equal(showVisibilityScale(NaN), 1);
 });
 
 test('settleState: endpoints settle correctly', () => {

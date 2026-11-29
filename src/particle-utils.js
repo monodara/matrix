@@ -143,6 +143,12 @@ export function transitionFor(state, action) {
   }
 }
 
+/** 演出进度到覆盖层可见度的映射：解构时淡出，重组时恢复 */
+export function showVisibilityScale(progress) {
+  if (!Number.isFinite(progress)) return 1;
+  return Math.max(0, Math.min(1, 1 - progress));
+}
+
 /** 按目标进度到达端点后的状态推进 */
 export function settleState(state, progress) {
   const EPS = 1e-6;

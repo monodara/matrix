@@ -96,7 +96,7 @@ Stage 5 四模式整合范围内测试通过并人工验收通过。
 | Stage 5 演出 | MATRIX 下 P → `state=PARTICLES` / progress=1；R → `INTACT` / progress=0 | PASS |
 | 过渡中断 | NIGHT t≈0.42 时切 GEOMETRY：窗格 opacity 0.417 → 0.417（修复前跳到 1.0） | PASS |
 | 阴影失效 | 模式切换改变 `sun.castShadow` 时设置 `shadowMap.needsUpdate` | PASS（静态 + 运行时状态） |
-| `node --test test/*.test.mjs` | 22/22 | PASS |
+| `node --test test/*.test.mjs` | 24/24 | PASS |
 | `node tools/sync-importmap.mjs --check` | 5 个入口均为 three@0.160.0 | PASS |
 
 ## 10. 剩余缺陷修复回归（2026-11-29）
@@ -107,7 +107,7 @@ Stage 5 四模式整合范围内测试通过并人工验收通过。
 | `setProgress(0.5)` | `state=DISINTEGRATING`（修复前为 INTACT）；C 后回到 INTACT | PASS |
 | 零透明度覆盖层剔除 | DAY：night/geometry 组均不可见；NIGHT / GEOMETRY 各自仅对应组可见 | PASS |
 | Day 绘制开销 | 四个入口均 27 draw calls / 752,402 三角形，与 Stage 2 基线一致（修复前 34 / 871,682） | PASS |
-| 单元/结构测试 | 22/22 | PASS |
+| 单元/结构测试 | 24/24 | PASS |
 
 ## 11. 模式键/过滤键冲突回归（2026-11-29）
 
@@ -117,6 +117,16 @@ Stage 5 四模式整合范围内测试通过并人工验收通过。
 | 按 `1` 回 Day | `uCategoryFilter` 保持 −1（修复前变为 1） | PASS |
 | Night → Day 后按 `P` 解构 | 60,000 粒子全程可见，塔尖到底座均有扩散；`uCategoryFilter=-1` | PASS |
 | `Shift+1` | 只过滤 spire，`mode` 不变 | PASS |
-| `node --test test/*.test.mjs` | 22/22（含 4 项键位测试） | PASS |
+| `node --test test/*.test.mjs` | 24/24（含 4 项键位测试） | PASS |
+
+## 12. Night 覆盖层随演出淡出回归（2026-11-29）
+
+| 检查 | 实测 | 结果 |
+|---|---|---|
+| Night 下解构前 | 窗格 opacity 1，group 可见 | PASS |
+| Night 下 progress=1 | 窗格 opacity 0，group 不可见 | PASS |
+| 重组回 progress=0 | 窗格 opacity 1，group 可见，mode 仍为 NIGHT | PASS |
+| `showVisibilityScale` | 0→1、0.5→0.5、1→0，越界与 NaN 有兜底 | PASS |
+| 单元测试 | 24/24 | PASS |
 
 性能基准、100 轮生命周期压测与跨浏览器 NOT_RUN 清单见 `reports/AUDIT_VERIFICATION.md`。

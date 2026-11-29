@@ -100,6 +100,10 @@ boot((container) => new AppShell(container, {
       app.particles.prepare();
     }
     if (app.particles) app.particles.update(delta);
+    // 灯光/线框覆盖层随解构进度淡出，避免建筑消失后灯光仍留在原地
+    if (app.modeController && app.particles) {
+      app.modeController.setShowProgress(app.particles.progress);
+    }
   },
 
   hudMode(app) {

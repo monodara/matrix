@@ -7,6 +7,7 @@
  */
 
 import * as THREE from 'three';
+import { showVisibilityScale } from './particle-utils.js';
 
 export const MODE = Object.freeze({
   DAY: 'DAY',
@@ -356,6 +357,18 @@ export function createModeController({ scene, generator, renderer, matrix, visib
   let transition = 1;
   let disposed = false;
 
+  // 覆盖层有两层控制：模式预设给出“基准透明度”，演出进度（解构/重组）再整体压暗。
+  // 这样 Night 窗格灯光不会在建筑溶解后仍留在原地。
+  let showProgress = 0;
+  let baseNight = nightLights.getOpacity();
+  let baseGeometry = geometryLines.getOpacity();
+
+  function refreshOverlays() {
+    const visibilityScale = showVisibilityScale(showProgress);
+    nightLights.setOpacity(baseNight * visibilityScale);
+    geometryLines.setOpacity(baseGeometry * visibilityScale);
+  }
+
   function snapshot() {
     return {
       exposure: renderer.toneMappingExposure,
@@ -364,8 +377,8 @@ export function createModeController({ scene, generator, renderer, matrix, visib
       skyVisible: sky ? sky.visible : true,
       sunShadow: sun ? sun.castShadow : true,
       facade: generator?._facadeGroup?.visible ?? true,
-      night: nightLights.getOpacity(),
-      geometry: geometryLines.getOpacity()
+      night: baseNight,
+      geometry: baseGeometry
     };
   }
 
@@ -396,8 +409,9 @@ export function createModeController({ scene, generator, renderer, matrix, visib
       matrix.setActive(half ? p.matrix : from.matrix);
       if (half && p.matrix) matrix.setDissolve(0);
     }
-    nightLights.setOpacity(from.night + (p.night - from.night) * t);
-    geometryLines.setOpacity(from.geometry + (p.geometry - from.geometry) * t);
+    baseNight = from.night + (p.night - from.night) * t;
+    baseGeometry = from.geometry + (p.geometry - from.geometry) * t;
+    refreshOverlays();
   }
 
   const api = {
@@ -419,6 +433,15 @@ export function createModeController({ scene, generator, renderer, matrix, visib
       if (disposed || transition >= 1) return;
       transition = Math.min(1, transition + Math.min(Math.max(dt || 0, 0), 0.05) / 1.2);
       apply(to, transition);
+    },
+
+    /** 演出进度 [0,1]：解构时同步淡出 Night/Geometry 覆盖层，重组时恢复 */
+    setShowProgress(value) {
+      if (disposed) return;
+      const v = Math.max(0, Math.min(1, Number(value) || 0));
+      if (Math.abs(v - showProgress) < 1e-4) return;
+      showProgress = v;
+      refreshOverlays();
     },
 
     dispose() {

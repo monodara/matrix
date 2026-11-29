@@ -127,6 +127,14 @@ test('测试目录与行尾配置保持整洁', () => {
   assert.match(attrs, /\* text=auto eol=lf/);
 });
 
+test('Night/Geometry 覆盖层随演出进度淡出', () => {
+  const modes = read(join(SRC, 'mode-controller.js'));
+  assert.match(modes, /setShowProgress\(value\)/, '模式控制器必须暴露演出进度接口');
+  assert.match(modes, /showVisibilityScale\(showProgress\)/, '覆盖层透明度必须按演出进度缩放');
+  const stage5 = read(join(SRC, 'main-stage5.js'));
+  assert.match(stage5, /setShowProgress\(app\.particles\.progress\)/, 'Stage 5 必须把粒子进度传给模式控制器');
+});
+
 test('Stage 3/4/5 复用共享 AppShell，不再复制应用壳层', () => {
   for (const stage of ['main-stage3.js', 'main-stage4.js', 'main-stage5.js']) {
     const source = read(join(SRC, stage));
