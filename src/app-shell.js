@@ -643,7 +643,10 @@ export class AppShell {
    * 相邻高度桶取最大值做保守扩展，避免退台边缘出现漏判。
    */
   _buildCameraClearance() {
-    if (this.generic) {
+    // 通用建筑默认用世界 AABB 障碍；WorldShell 可注入由 Adapter 公共接口
+    // 派生出的精确 clearance 源，以保持 Legacy Burj 的相机防穿模行为。
+    const clearanceSource = this.generator || this.options.clearanceGenerator || null;
+    if (this.generic && !clearanceSource) {
       const obstacles = this.bounds.buildingWorld.map((b) => ({
         center: [(b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2],
         radius: Math.max(Math.abs(b.max[0] - b.min[0]), Math.abs(b.max[2] - b.min[2])) / 2,
@@ -653,10 +656,10 @@ export class AppShell {
       return;
     }
     const step = 3.6;
-    const height = Number(this.generator?.data?.totalHeight ?? this.generator?.data?.measuredHeight ?? 828);
+    const height = Number(clearanceSource?.data?.totalHeight ?? clearanceSource?.data?.measuredHeight ?? (this.bounds.sceneAggregate?.max[1] ?? 828));
     const bins = Math.max(1, Math.ceil((height + step) / step));
     const raw = new Float32Array(bins);
-    const surfaces = this.generator?.getSurfaceGeometries?.() || [];
+    const surfaces = clearanceSource?.getSurfaceGeometries?.() || [];
 
     for (const surface of surfaces) {
       const pos = surface?.geometry?.attributes?.position;

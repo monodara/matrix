@@ -61,5 +61,5 @@
 
 ## 6. Git 提交 ID
 
-- 本前置补充：待记录。
+- 本前置补充：`0096df3`（`test(stage6c): fix camera autoFit target and verify prerequisites`）。
 - 历史：6B.4 补充 `b28de4f`；6B.5 `b0e13eb`、`082b97d`。

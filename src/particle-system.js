@@ -331,7 +331,7 @@ export function createParticleSystem({ scene, generator, building = null, render
 
   const dissolve = createDissolveController({
     scene, generator, building, renderer,
-    options: { height, baseY, seed }
+    options: { height, baseY, seed, shadowController: options.shadowController || null }
   });
   const threshold = dissolve.getThresholdDescriptor();
   const matrixEffect = matrix;

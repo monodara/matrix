@@ -318,10 +318,6 @@ function createGeometryLines(generator) {
   };
 }
 
-/**
- * 创建四模式控制器。
- * @param {object} ctx {scene, generator, renderer, matrix}
- */
 /** 空覆盖层：缺少可选能力时安全降级，不生成任何 GPU 资源 */
 function emptyOverlay(name) {
   const group = new THREE.Group();
@@ -497,16 +493,14 @@ function createGenericGeometryLines(building) {
   };
 }
 
-export function createModeController({ scene, generator, renderer, matrix, visibility = null, building = null, environment = null, options = {} }) {
-  const generic = !!building;
-  const sky = generic ? null : (scene?.getObjectByName?.('sky') || null);
-  const sun = generic ? null : (scene?.getObjectByName?.('sun') || null);
-  const backgroundColor = new THREE.Color(0x020806);
+/**
+ * Stage 5 全局环境适配器：唯一的全局渲染状态写入实现。
+ * Legacy 路径内部使用；Stage 6C WorldShell 通过同一工厂获得逐像素一致的全局环境行为，
+ * 单建筑 Generic ModeController 只经注入的 environment 接口委托，不直接写全局状态。
+ */
+export function createLegacyEnvironmentAdapter({ scene, renderer, sky = null, sun = null }) {
   const scratchBackground = new THREE.Color(); // 过渡期每帧复用，避免持续分配
-  const transitionDuration = Math.max(0.05, Number.isFinite(options.transitionDuration) ? options.transitionDuration : 1.2);
-
-  // 环境所有权：Legacy Stage 5 保持原有全局写入；通用建筑只通过注入接口请求环境变化
-  const legacyEnv = {
+  return {
     snapshot() {
       return {
         exposure: renderer.toneMappingExposure,
@@ -532,11 +526,39 @@ export function createModeController({ scene, generator, renderer, matrix, visib
       }
     }
   };
-  const noopEnv = { snapshot() { return {}; }, apply() {} };
+}
+
+function noopEnvironment() {
+  return { snapshot() { return {}; }, apply() {} };
+}
+
+/** Legacy Stage 5 的全局环境预设值；仅 Legacy 路径使用，通用路径由注入 presets 提供。 */
+function legacyEnvPreset(mode) {
+  if (mode === MODE.NIGHT) {
+    return { background: new THREE.Color(0x050b18), environment: null, exposure: 0.55, sky: false, shadow: false };
+  }
+  if (mode === MODE.GEOMETRY) {
+    return { background: new THREE.Color(0x0a1016), environment: null, exposure: 0.3, sky: false, shadow: false };
+  }
+  if (mode === MODE.MATRIX) {
+    return { background: new THREE.Color(0x020806), environment: null, exposure: 0.18, sky: false, shadow: false };
+  }
+  return {};
+}
+
+export function createModeController({ scene, generator, renderer, matrix, visibility = null, building = null, environment = null, options = {} }) {
+  const generic = !!building;
+  const sky = generic ? null : (scene?.getObjectByName?.('sky') || null);
+  const sun = generic ? null : (scene?.getObjectByName?.('sun') || null);
+  const transitionDuration = Math.max(0.05, Number.isFinite(options.transitionDuration) ? options.transitionDuration : 1.2);
+
+  // 环境所有权：Legacy Stage 5 保持原有全局写入；通用建筑只通过注入接口请求环境变化
   const envAdapter = generic
-    ? (environment && typeof environment.snapshot === 'function' && typeof environment.apply === 'function' ? environment : noopEnv)
-    : legacyEnv;
+    ? (environment && typeof environment.snapshot === 'function' && typeof environment.apply === 'function' ? environment : noopEnvironment())
+    : createLegacyEnvironmentAdapter({ scene, renderer, sky, sun });
   const base = envAdapter.snapshot();
+  const envPresets = generic && environment?.presets ? environment.presets : null;
+  const presetEnv = (mode, legacyValues) => (generic ? (envPresets?.[mode] || {}) : legacyValues);
   const initialBuildingVisible = generic && building?.root ? building.root.visible !== false : true;
 
   // 覆盖层：Legacy 用 Burj 专用推导；通用建筑只消费能力接口，缺能力安全降级
@@ -547,9 +569,22 @@ export function createModeController({ scene, generator, renderer, matrix, visib
     scene.add(overlayParent);
   }
   let nightLights = null, geometryLines = null;
+  // Burj Visual Provider：通用路径通过公共能力接口消费已验收的 Burj 专用视觉，
+  // 不把 Burj 常量带入通用控制器；缺少 provider 时安全降级为能力推导覆盖层。
+  const visualProvider = generic
+    ? (building?.visualProvider || building?.adapter?.getVisualProvider?.() || null)
+    : null;
   try {
-    nightLights = generic ? createGenericNightLights(building) : createNightLights(generator);
-    geometryLines = generic ? createGenericGeometryLines(building) : createGeometryLines(generator);
+    nightLights = generic
+      ? (typeof visualProvider?.getNightOverlay === 'function'
+          ? visualProvider.getNightOverlay()
+          : createGenericNightLights(building))
+      : createNightLights(generator);
+    geometryLines = generic
+      ? (typeof visualProvider?.getGeometryOverlay === 'function'
+          ? visualProvider.getGeometryOverlay()
+          : createGenericGeometryLines(building))
+      : createGeometryLines(generator);
     overlayParent.add(nightLights.group, geometryLines.group);
   } catch (err) {
     nightLights?.dispose?.();
@@ -559,32 +594,20 @@ export function createModeController({ scene, generator, renderer, matrix, visib
   }
 
   const PRESETS = {
-    [MODE.DAY]: { ...base, facade: true, matrix: false, night: 0, geometry: 0 },
+    [MODE.DAY]: {
+      ...base, ...presetEnv(MODE.DAY, null),
+      facade: true, matrix: false, night: 0, geometry: 0
+    },
     [MODE.NIGHT]: {
-      ...base,
-      background: generic ? null : new THREE.Color(0x050b18),
-      environment: generic ? undefined : null,
-      exposure: generic ? undefined : 0.55,
-      sky: generic ? undefined : false,
-      shadow: generic ? undefined : false,
+      ...base, ...presetEnv(MODE.NIGHT, legacyEnvPreset(MODE.NIGHT)),
       facade: true, matrix: false, night: 1, geometry: 0
     },
     [MODE.GEOMETRY]: {
-      ...base,
-      background: generic ? null : new THREE.Color(0x0a1016),
-      environment: generic ? undefined : null,
-      exposure: generic ? undefined : 0.3,
-      sky: generic ? undefined : false,
-      shadow: generic ? undefined : false,
+      ...base, ...presetEnv(MODE.GEOMETRY, legacyEnvPreset(MODE.GEOMETRY)),
       facade: true, matrix: false, night: 0, geometry: 1
     },
     [MODE.MATRIX]: {
-      ...base,
-      background: generic ? null : backgroundColor,
-      environment: generic ? undefined : null,
-      exposure: generic ? undefined : 0.18,
-      sky: generic ? undefined : false,
-      shadow: generic ? undefined : false,
+      ...base, ...presetEnv(MODE.MATRIX, legacyEnvPreset(MODE.MATRIX)),
       facade: false, matrix: true, night: 0, geometry: 0
     }
   };
@@ -710,3 +733,13 @@ export function createModeController({ scene, generator, renderer, matrix, visib
 
   return api;
 }
+
+/**
+ * Stage 6C：Burj 专用视觉能力的公共出口。
+ * 这些工厂只消费生成器公共方法，内部 Burj 常量保留在 Legacy 视觉实现中，
+ * 通用 ModeController 与 WorldShell 不复制任何 Burj 专用数值。
+ */
+export {
+  createNightLights as createBurjNightOverlay,
+  createGeometryLines as createBurjGeometryOverlay
+};
