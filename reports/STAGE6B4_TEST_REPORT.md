@@ -62,7 +62,7 @@
 
 ## 6. Git 提交 ID
 
-- Stage 6B.4：待记录。
+- Stage 6B.4：`8381ea9`（`feat(stage6b4): generalize ModeController to per-building states`）。
 - 历史：6B.3.2 `3b6bb2a`、文档 `3a311a5`。
 
 ## 7. NOT_RUN / 技术债

@@ -3,6 +3,7 @@
 > 状态：已实现并实测，等待人工验收。
 > 日期：2026-11-29
 > 授权：仅 Stage 6B.4；未实施 AppShell/WorldShell、多建筑世界调度、LOD 或第二栋真实建筑。
+> 本阶段提交：`8381ea9`；历史提交见 `reports/STAGE6B4_TEST_REPORT.md` §6。
 
 ## 1. 实施前源码审计（实际行号）
 
