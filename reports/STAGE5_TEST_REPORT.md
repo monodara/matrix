@@ -1,6 +1,6 @@
 # Stage 5 测试报告
 
-> 日期：2026-11-28
+> 日期：2026-11-28（初版）；2026-11-29 补充架构收敛后的回归
 > 环境：Windows + OpenCode 内置 Chromium，本地 HTTP，800×696，DPR 1。
 > 原则：未运行标记 NOT_RUN，不伪造数据。
 
@@ -83,3 +83,18 @@
 ## 8. 结论
 
 Stage 5 四模式整合范围内测试通过并人工验收通过。
+
+## 9. 2026-11-29 架构收敛回归
+
+| 检查 | 实测 | 结果 |
+|---|---|---|
+| 五个入口启动 | Stage 2/3/4/5 `__burjReady=true`，三角形 751,208，无 console 错误/警告 | PASS |
+| Stage 1 归档入口 | `pp.tiers is not iterable`（旧生成器错误，非本轮改动引入） | FAIL（已记入 README 已知限制） |
+| Stage 3 M 键 | `matrix.active` 与 HUD MODE 同步切换 | PASS |
+| Stage 4 M / P / R / C | 模式切换与 DISINTEGRATING → REASSEMBLING 正常 | PASS |
+| Stage 5 1–4 / M | HUD MODE 随 `modeController.mode` 更新；Matrix 曝光 0.18、阴影关、矩阵激活 | PASS |
+| Stage 5 演出 | MATRIX 下 P → `state=PARTICLES` / progress=1；R → `INTACT` / progress=0 | PASS |
+| 过渡中断 | NIGHT t≈0.42 时切 GEOMETRY：窗格 opacity 0.417 → 0.417（修复前跳到 1.0） | PASS |
+| 阴影失效 | 模式切换改变 `sun.castShadow` 时设置 `shadowMap.needsUpdate` | PASS（静态 + 运行时状态） |
+| `node --test test/*.test.mjs` | 13/13 | PASS |
+| `node tools/sync-importmap.mjs --check` | 5 个入口均为 three@0.160.0 | PASS |

@@ -6,6 +6,8 @@
 > Three.js 版本：0.160.0（由 importmap 固定）
 
 > **2026-11-28 热修复（commit `ebdacc9`）**：`sampleSurface` 缓存冲突（R1）已修复，`getFloorLevels()` 已恢复，`getStats()` 补齐 Stage 1 兼容字段，`getTiers()` 拷贝 `ringYs`。修复前的验收版本保存在 git 标签 `stage2-baseline`（commit `bfdb2d3`）。下文相关风险条目标注为已修复。
+>
+> **2026-11-29 后续重构**：Stage 3/4/5 不再复制整套应用壳，改为共享 `src/app-shell.js`（渲染器/场景/光照/场地/相机/HUD/循环/释放），三个入口仅保留阶段 hooks。本文 §2–§8 描述的是 Stage 2 基线与其运行链，仍然有效；多入口复制的问题仅指历史状态，当前源码以实际文件为准。
 
 ---
 

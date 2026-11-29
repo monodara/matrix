@@ -1,0 +1,13 @@
+{
+  "name": "burj-khalifa-matrix",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Procedural Burj Khalifa Three.js artwork (no runtime dependencies installed; Three.js 0.160.0 is loaded via HTML import maps)",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check:importmap": "node tools/sync-importmap.mjs --check",
+    "sync:importmap": "node tools/sync-importmap.mjs",
+    "check": "npm run test && npm run check:importmap"
+  }
+}

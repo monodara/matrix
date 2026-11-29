@@ -9,7 +9,7 @@
 | 文件 | 类型 | 说明 |
 |---|---|---|
 | `src/mode-controller.js` | 新增 | 四模式状态机、环境平滑插值、Night 窗格灯光、Geometry 技术线框覆盖层 |
-| `src/main-stage5.js` | 新增 | Stage 4 主程序副本 + 模式控制器接入、数字键切换、演出锁定 |
+| `src/main-stage5.js` | 新增 | 共享壳层 `app-shell.js` 的 Stage 5 组合：模式控制器接入、数字键切换、演出锁定 |
 | `index-stage5.html` | 新增 | Stage 5 入口（1 DAY / 2 NIGHT / 3 GEOMETRY / 4 MATRIX） |
 | `documentation/STAGE5_INTEGRATION_PLAN.md` | 新增 | 计划 |
 | `documentation/STAGE5_REPORT.md` | 新增 | 本报告 |
@@ -80,3 +80,11 @@
 ## 7. 结论
 
 Stage 5 四模式共享建筑与相机、平滑可中断切换已实现并通过人工视觉验收。
+
+## 8. 2026-11-29 架构收敛（验收后重构，视觉行为不变）
+
+- Stage 3/4/5 的整套应用壳（渲染器、场景、天空/PMREM、光照、场地、建筑、相机约束、OrbitControls、HUD、帧循环、dispose）抽取为 `src/app-shell.js`；三个入口仅保留阶段组合 hooks。Stage 1/2 历史入口未改动。
+- 修复中断切换时覆盖层透明度跳变：`mode-controller.js` 的 Night/Geometry 透明度纳入 `snapshot()` 与 `PRESETS`，`apply()` 从当前值插值（浏览器实测 0.417 → 0.417，修复前为 0.417 → 1.0）。
+- 删除 Stage 5 中已死的 `_toggleMatrix()` / `_dayVisuals` / `matrixMode`；HUD MODE 改由 `modeController.mode` 驱动，模式切换后同步更新。
+- `sun.castShadow` 变化时主动设置 `shadowMap.needsUpdate`（`autoUpdate=false`）。
+- 新增 `package.json`（仅脚本）、`tools/sync-importmap.mjs`、`test/project-structure.test.mjs`、`.github/workflows/ci.yml`；现有 13 项 Node 测试全部通过。
