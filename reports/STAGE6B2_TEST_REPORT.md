@@ -102,7 +102,7 @@
 - Stage 6A.1：`2f50399`
 - Stage 6B.1：`9a9e73b`
 - 前置契约修正：`12d61e8`
-- Stage 6B.2：待本轮提交后补记于最终答复与 `AGENTS.md`。
+- Stage 6B.2：`f7062b7`（`feat(stage6b2): generalize Dissolve to Building Local coordinates`）。
 
 ## 10. 已知风险 / NOT_RUN / 延期
 
