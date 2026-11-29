@@ -78,7 +78,7 @@ HUD 区域差 0。PNG 为 `canvas.toDataURL('image/png')` 真正无损导出（8
 ## 8. Git 提交 ID
 
 - 前置补充：`0096df3`（`test(stage6c): fix camera autoFit target and verify prerequisites`）。
-- Stage 6C 主体：待记录。
+- Stage 6C 主体：`17044c5`（`feat(stage6c): integrate real Burj through single-building WorldShell`）。
 - 历史：6B.4 `8381ea9`/`b28de4f`；6B.5 `b0e13eb`/`082b97d`。
 
 ## 9. NOT_RUN / 技术债

@@ -4,7 +4,7 @@
 > 日期：2026-11-29
 > 授权：Stage 6B.5 审查反馈（前置补充 + Stage 6C 单建筑 WorldShell）；未实施 Stage 6D/6E。
 > 前置：`STAGE6C_PREREQUISITE_REPORT.md`；实施计划：`STAGE6C_INTEGRATION_PLAN.md`。
-> 提交：主体 `待记录`；前置补充 `0096df3`。
+> 提交：主体 `17044c5`；前置补充 `0096df3`。
 
 ## 1. 实际修改文件
 
