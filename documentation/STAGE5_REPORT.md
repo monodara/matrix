@@ -25,6 +25,8 @@
 | `1` / `2` / `3` / `4` | Day / Night / Geometry / Matrix |
 | `M` | 在 Matrix 与 Day 间切换 |
 | `P` / `R` / `C` | 解构 / 重组 / 取消（演出期间锁定模式切换） |
+| `0` / `5`–`8` / `9` | 粒子类别过滤 / 取消过滤 |
+| `Shift` + `1`–`4` | 过滤尖塔 / 裙楼 / 玻璃 / 裙楼玻璃（与模式键分离） |
 | 拖动 / 滚轮 | 旋转 / 缩放（四模式共享相机，切换不重置视角） |
 
 控制台：`window.__burjModes`（模式控制器）、`window.__burjParticles`（粒子）、`window.__burjApp`。
@@ -87,7 +89,7 @@ Stage 5 四模式共享建筑与相机、平滑可中断切换已实现并通过
 - 修复中断切换时覆盖层透明度跳变：`mode-controller.js` 的 Night/Geometry 透明度纳入 `snapshot()` 与 `PRESETS`，`apply()` 从当前值插值（浏览器实测 0.417 → 0.417，修复前为 0.417 → 1.0）。
 - 删除 Stage 5 中已死的 `_toggleMatrix()` / `_dayVisuals` / `matrixMode`；HUD MODE 改由 `modeController.mode` 驱动，模式切换后同步更新。
 - `sun.castShadow` 变化时主动设置 `shadowMap.needsUpdate`（`autoUpdate=false`）。
-- 新增 `package.json`（仅脚本）、`tools/sync-importmap.mjs`、`test/project-structure.test.mjs`、`.github/workflows/ci.yml`；现有 18 项 Node 测试全部通过。
+- 新增 `package.json`（仅脚本）、`tools/sync-importmap.mjs`、`test/project-structure.test.mjs`、`.github/workflows/ci.yml`；现有 22 项 Node 测试全部通过。
 
 ## 9. 2026-11-29 剩余缺陷修复
 
@@ -96,3 +98,9 @@ Stage 5 四模式共享建筑与相机、平滑可中断切换已实现并通过
 3. Night / Geometry 覆盖层透明度归零时 `group.visible=false`，不再提交零透明度绘制；Day 模式复测回到 27 draw calls / 752,402 三角形，与 Stage 2 基线一致。
 4. 溶解材质按原材质用 `Map` 去重；过渡期背景色复用 scratch Color；HUD 统计复用缓存数组。
 5. 删除 `test/` 下 3 个无关 Python 文件；新增 `.gitattributes` 统一 LF 行尾。
+
+## 10. 2026-11-29 修复：模式键与粒子过滤键冲突
+
+- 缺陷：按 `2` 切 Night 同时把粒子类别过滤设为 `2`（podium），按 `1` 回 Day 又设为 `1`（spire）；之后解构只剩尖塔粒子，塔身消失但看不到扩散。未切换过 Night 时不会发生。
+- 修复：新增纯函数模块 `src/key-bindings.js`，裸数字 `1`–`4` 只切模式；类别过滤改用 `0`/`5`–`9`，`Shift`+`1`–`4` 过滤尖塔/裙楼/玻璃/裙楼玻璃。Stage 4 入口不受影响。
+- 验证：`test/key-bindings.test.mjs`（4 项）；浏览器实测切 Night→Day→P 后 `uCategoryFilter` 保持 −1，粒子覆盖全楼。

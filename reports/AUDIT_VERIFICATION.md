@@ -56,7 +56,7 @@
 
 ### 2.4 单元测试
 
-`node --test test/*.test.mjs`：**18/18 通过**（状态机、稳定 ID、配额、项目结构、importmap 一致性、模式插值、可见性单一所有者、覆盖层剔除、缓存与工程卫生守卫）。
+`node --test test/*.test.mjs`：**22/22 通过**（状态机、稳定 ID、配额、项目结构、importmap 一致性、模式插值、可见性单一所有者、覆盖层剔除、缓存、工程卫生与键位映射守卫）。
 
 **修复后复测**：零透明度覆盖层剔除后，Stage 2/3/4/5 的 Day 模式均为 **27 draw calls / 752,402 三角形**，与 Stage 2 基线完全一致（修复前 Stage 5 DAY 为 34 / 871,682）。上表性能数据为修复前基准，保留作对照。
 `node tools/sync-importmap.mjs --check`：5 个入口均为 three@0.160.0。
@@ -73,4 +73,4 @@
 
 ## 4. 修正后的“审计方法与局限”段落
 
-> **审计方法与局限**：静态审查覆盖全部 `src/*.js`、5 个 HTML 入口、文档与测试报告；依赖图无环、资源所有权与 dispose 幂等性经源码确认。浏览器实测在本机 headless Chromium（800×696、DPR 1、AMD Radeon 890M）完成：5 个入口启动、Stage 3/4/5 模式与演出交互、Stage 1 故障隔离、模式中断插值回归、5 组 5 秒性能采样，以及 100 轮模式切换 + 50 次演出的生命周期压测（geometry/texture 计数稳定、零错误）。已补入 `reports/AUDIT_VERIFICATION.md` 与 18 项 Node 自动化测试。剩余可修复项（调试可见性所有权、`setProgress` 状态空洞、零透明度覆盖层、材质去重、每帧分配、工程卫生）已于同日修复并回归，见 `documentation/STAGE5_REPORT.md` §9。**未运行**：Firefox / Safari、真实移动设备与触摸、60 FPS 目标（当前环境约 32 FPS 上限）、Playwright 自动化、数小时真实时间压测；这些项在本文中明确标为 NOT_RUN，不以静态检查或加速模拟替代。
+> **审计方法与局限**：静态审查覆盖全部 `src/*.js`、5 个 HTML 入口、文档与测试报告；依赖图无环、资源所有权与 dispose 幂等性经源码确认。浏览器实测在本机 headless Chromium（800×696、DPR 1、AMD Radeon 890M）完成：5 个入口启动、Stage 3/4/5 模式与演出交互、Stage 1 故障隔离、模式中断插值回归、5 组 5 秒性能采样，以及 100 轮模式切换 + 50 次演出的生命周期压测（geometry/texture 计数稳定、零错误）。已补入 `reports/AUDIT_VERIFICATION.md` 与 22 项 Node 自动化测试。剩余可修复项（调试可见性所有权、`setProgress` 状态空洞、零透明度覆盖层、材质去重、每帧分配、工程卫生）已于同日修复并回归，见 `documentation/STAGE5_REPORT.md` §9。**未运行**：Firefox / Safari、真实移动设备与触摸、60 FPS 目标（当前环境约 32 FPS 上限）、Playwright 自动化、数小时真实时间压测；这些项在本文中明确标为 NOT_RUN，不以静态检查或加速模拟替代。

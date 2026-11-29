@@ -14,9 +14,9 @@ import { createMatrixEffect } from './matrix-effect.js';
 import { createParticleSystem } from './particle-system.js';
 import { createVisibilityController } from './visibility-controller.js';
 import { createModeController, MODE_LABEL, MODE } from './mode-controller.js';
+import { modeFromKeyEvent, categoryFilterFromKeyEvent } from './key-bindings.js';
 import { AppShell, setText, formatInt, boot } from './app-shell.js';
 
-const MODE_KEYS = { '1': MODE.DAY, '2': MODE.NIGHT, '3': MODE.GEOMETRY, '4': MODE.MATRIX };
 const DEBUG_VIEWS = ['building', 'particles', 'both', 'scattered'];
 
 /** 阶段专属 HUD：粒子统计（MODE 由壳层从 modeController 读取） */
@@ -69,12 +69,11 @@ boot((container) => new AppShell(container, {
   keyDown(app, e) {
     const k = e.key.toLowerCase();
     // 演出期间锁定模式切换，避免与溶解/粒子争抢材质与可见性
-    if (app.particles?.state === 'INTACT') {
-      if (MODE_KEYS[k]) app.modeController?.setMode(MODE_KEYS[k]);
-      if (k === 'm') {
-        const next = app.modeController?.mode === MODE.MATRIX ? MODE.DAY : MODE.MATRIX;
-        app.modeController?.setMode(next);
-      }
+    const modeKey = modeFromKeyEvent(e);
+    if (modeKey && app.particles?.state === 'INTACT') app.modeController?.setMode(modeKey);
+    if (k === 'm' && app.particles?.state === 'INTACT') {
+      const next = app.modeController?.mode === MODE.MATRIX ? MODE.DAY : MODE.MATRIX;
+      app.modeController?.setMode(next);
     }
     if (k === 'p') app.particles?.toggle();
     if (k === 'r') app.particles?.reassemble();
@@ -84,8 +83,8 @@ boot((container) => new AppShell(container, {
       app._debugView = DEBUG_VIEWS[(i + 1) % DEBUG_VIEWS.length];
       app.particles?.setDebugView(app._debugView);
     }
-    if (k >= '0' && k <= '8') app.particles?.setCategoryFilter(Number(k));
-    if (k === '9') app.particles?.setCategoryFilter(null);
+    const filter = categoryFilterFromKeyEvent(e);
+    if (filter.active) app.particles?.setCategoryFilter(filter.value);
     if (k === 'x') {
       app._colorByCategory = !app._colorByCategory;
       app.particles?.setColorByCategory(app._colorByCategory);

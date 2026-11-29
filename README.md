@@ -40,7 +40,8 @@ python -m http.server 8080
 | `M` | Day 与 Matrix 之间切换 |
 | `P` / `R` / `C` | 解构 / 重组 / 取消（演出期间锁定模式切换） |
 | `V` | 调试视图：building → particles → both → scattered |
-| `0`–`8` / `9` | 按类别过滤粒子 / 取消过滤 |
+| `0` / `5`–`8` / `9` | 按类别过滤粒子 / 取消过滤 |
+| `Shift` + `1`–`4` | 过滤尖塔 / 裙楼 / 玻璃 / 裙楼玻璃（与模式键分离） |
 | `X` | 切换粒子类别配色 |
 
 HUD 显示模式、高度、退台数、模型三角形数、绘制三角形数、FPS、相机位置与粒子状态。Stage 3/4 入口用 `M` 切换 Day/Matrix，Stage 4 另支持 `P/R/C` 与调试键。
@@ -72,7 +73,7 @@ node --test test/*.test.mjs
 node tools/sync-importmap.mjs --check
 ```
 
-当前 18 项测试通过（状态机/稳定 ID/配额 + 项目结构、importmap 一致性、模式插值、可见性单一所有者、覆盖层剔除、资源缓存与工程卫生守卫）。浏览器实测、性能采样与 100 轮生命周期压测见 `reports/AUDIT_VERIFICATION.md`；各阶段人工验收见 `reports/STAGE*_TEST_REPORT.md`。本机 headless 环境存在约 32 FPS 上限，不能据此判断 60 FPS 目标。Firefox / Safari / 真机与 Playwright 自动化尚未运行（见“已知限制”）。
+当前 22 项测试通过（状态机/稳定 ID/配额 + 项目结构、importmap 一致性、模式插值、可见性单一所有者、覆盖层剔除、资源缓存、工程卫生与键位映射守卫）。浏览器实测、性能采样与 100 轮生命周期压测见 `reports/AUDIT_VERIFICATION.md`；各阶段人工验收见 `reports/STAGE*_TEST_REPORT.md`。本机 headless 环境存在约 32 FPS 上限，不能据此判断 60 FPS 目标。Firefox / Safari / 真机与 Playwright 自动化尚未运行（见“已知限制”）。
 
 ## 常用接口
 
