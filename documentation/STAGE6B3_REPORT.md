@@ -3,6 +3,7 @@
 > 状态：已实现并实测，等待人工验收。
 > 日期：2026-11-29
 > 授权：Stage 6B.3 及必要的小范围跨模块契约修正；未实施 Stage 6B.4、ModeController/AppShell/WorldShell 迁移或第二栋真实地标。
+> 本阶段提交：前置修正 `0c40d6a`，主体 `9192a6f`；历史提交见 `reports/STAGE6B3_TEST_REPORT.md` §11。
 
 ## 1. 实施前源码审计（实际文件与行号，实施前版本）
 

@@ -120,8 +120,8 @@
 
 ## 11. Git 提交 ID
 
-- Stage 6B.3 前置修正：`待记录`
-- Stage 6B.3 主体：`待记录`
+- Stage 6B.3 前置修正：`0c40d6a`
+- Stage 6B.3 主体：`9192a6f`（`feat(stage6b3): generalize Particle System to Building Local coordinates`）
 - 历史：6A.1 `2f50399`、6B.1 `9a9e73b`、6B.2 前置 `12d61e8`、6B.2 `f7062b7`
 
 ## 12. NOT_RUN / 延期 / 风险
