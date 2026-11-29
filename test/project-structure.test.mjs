@@ -104,8 +104,8 @@ test('调试进度不会产生不可表示状态', () => {
 
 test('零透明度覆盖层不参与绘制', () => {
   const source = read(join(SRC, 'mode-controller.js'));
-  assert.equal((source.match(/group\.visible = o > 1e-3/g) || []).length, 2);
-  assert.equal((source.match(/group\.visible = false/g) || []).length, 2);
+  assert.ok((source.match(/group\.visible = o > 1e-3/g) || []).length >= 2);
+  assert.ok((source.match(/group\.visible = false/g) || []).length >= 2);
 });
 
 test('溶解材质按原材质去重，HUD 统计与背景色复用缓存', () => {
@@ -114,7 +114,7 @@ test('溶解材质按原材质去重，HUD 统计与背景色复用缓存', () =
   assert.doesNotMatch(dissolve, /clones\.includes\(mat\)/);
   assert.match(dissolve, /s4b_release_ex\(/);
   const modes = read(join(SRC, 'mode-controller.js'));
-  assert.match(modes, /scratchBackground\.copy\(from\.background\)/);
+  assert.match(modes, /scratchBackground\.copy\(fromEnv\.background\)/);
   assert.doesNotMatch(modes, /from\.background\.clone\(\)\.lerp/);
   const particles = read(join(SRC, 'particle-system.js'));
   assert.match(particles, /countsSnapshot \|\| \(countsSnapshot = categoryCounts\.slice\(\)\)/);

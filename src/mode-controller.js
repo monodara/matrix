@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { showVisibilityScale } from './particle-utils.js';
+import { relativeMatrix, mat4Identity } from './world/legacy-adapter.js';
 
 export const MODE = Object.freeze({
   DAY: 'DAY',
@@ -321,29 +322,271 @@ function createGeometryLines(generator) {
  * 创建四模式控制器。
  * @param {object} ctx {scene, generator, renderer, matrix}
  */
-export function createModeController({ scene, generator, renderer, matrix, visibility = null }) {
-  const sky = scene?.getObjectByName?.('sky') || null;
-  const sun = scene?.getObjectByName?.('sun') || null;
-  const base = {
-    exposure: renderer.toneMappingExposure,
-    background: scene.background,
-    environment: scene.environment,
-    skyVisible: sky ? sky.visible : true,
-    sunShadow: sun ? sun.castShadow : true
+/** 空覆盖层：缺少可选能力时安全降级，不生成任何 GPU 资源 */
+function emptyOverlay(name) {
+  const group = new THREE.Group();
+  group.name = name;
+  group.visible = false;
+  return {
+    group,
+    getOpacity() { return 0; },
+    setOpacity() {},
+    dispose() {}
   };
+}
+
+/**
+ * 通用 Night 覆盖层：只消费建筑提供的 nightProfile，不复制 Burj 专用推导。
+ */
+function createGenericNightLights(building) {
+  const profile = building?.nightProfile || building?.adapter?.getNightProfile?.() || null;
+  const windows = profile?.windows;
+  if (!profile || !windows || !windows.positions || !windows.positions.length) return emptyOverlay('generic-night-lights');
+
+  const group = new THREE.Group();
+  group.name = 'generic-night-lights';
+  group.visible = false;
+  const count = Math.floor(windows.positions.length / 3);
+  const geometry = new THREE.PlaneGeometry(windows.width || 1.5, windows.height || 3.0);
+  const material = new THREE.MeshBasicMaterial({
+    transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending
+  });
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+  const seed = Number.isFinite(windows.seed) ? windows.seed : 0;
+  for (let i = 0; i < count; i++) {
+    const o = i * 3;
+    const x = windows.positions[o], y = windows.positions[o + 1], z = windows.positions[o + 2];
+    dummy.position.set(x, y, z);
+    if (windows.normals) dummy.lookAt(x + windows.normals[o], y + windows.normals[o + 1], z + windows.normals[o + 2]);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    const h = hash01(i + 1 + seed);
+    const b = h > 0.42 ? 1.0 : 0.03;
+    color.setRGB(b * (h > 0.7 ? 1.0 : 0.72), b * 0.82, b * (h > 0.7 ? 0.45 : 1.0));
+    mesh.setColorAt(i, color);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.frustumCulled = false;
+  group.add(mesh);
+
+  const bandPositions = [];
+  for (const band of profile.bands || []) {
+    if (!band.points) continue;
+    const pts = band.points;
+    const n = pts.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      bandPositions.push(pts[i * 2], band.y, pts[i * 2 + 1], pts[j * 2], band.y, pts[j * 2 + 1]);
+    }
+  }
+  let bandGeometry = null, bandMaterial = null;
+  if (bandPositions.length) {
+    bandGeometry = new THREE.BufferGeometry();
+    bandGeometry.setAttribute('position', new THREE.Float32BufferAttribute(bandPositions, 3));
+    bandMaterial = new THREE.LineBasicMaterial({ color: 0xffe4ba, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const bands = new THREE.LineSegments(bandGeometry, bandMaterial);
+    bands.frustumCulled = false;
+    group.add(bands);
+  }
+
+  let washGeometry = null, washMaterial = null;
+  if (profile.wash?.positions?.length) {
+    washGeometry = new THREE.BufferGeometry();
+    washGeometry.setAttribute('position', new THREE.Float32BufferAttribute(profile.wash.positions, 3));
+    if (profile.wash.colors) washGeometry.setAttribute('color', new THREE.Float32BufferAttribute(profile.wash.colors, 3));
+    washMaterial = new THREE.MeshBasicMaterial({
+      vertexColors: !!profile.wash.colors, transparent: true, opacity: 0,
+      side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    const wash = new THREE.Mesh(washGeometry, washMaterial);
+    wash.frustumCulled = false;
+    group.add(wash);
+  }
+
+  return {
+    group,
+    getOpacity() { return material.opacity; },
+    setOpacity(v) {
+      const o = Math.max(0, Math.min(1, v));
+      group.visible = o > 1e-3;
+      material.opacity = o;
+      if (bandMaterial) bandMaterial.opacity = o;
+      if (washMaterial) washMaterial.opacity = o * 0.6;
+    },
+    dispose() {
+      mesh.dispose(); geometry.dispose(); material.dispose();
+      if (bandGeometry) bandGeometry.dispose();
+      if (bandMaterial) bandMaterial.dispose();
+      if (washGeometry) washGeometry.dispose();
+      if (washMaterial) washMaterial.dispose();
+    }
+  };
+}
+
+/** 通用 Geometry 降级：从表面几何包围盒生成少量边线，不假设楼层/退台/尖塔 */
+function fallbackWireframe(building) {
+  const root = building?.root || null;
+  const surfaces = building?.surfaces || building?.adapter?.getSurfaces?.() || [];
+  const out = [];
+  const buildingMatrix = root?.matrixWorld?.elements ? Array.from(root.matrixWorld.elements) : mat4Identity();
+  const mat = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  for (const surface of surfaces) {
+    const geometry = surface?.geometry;
+    if (!geometry) continue;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const bb = geometry.boundingBox;
+    if (!bb) continue;
+    const raw = surface.matrixWorld?.elements || surface.matrixWorld;
+    const rel = relativeMatrix(buildingMatrix, raw ? Array.from(raw) : mat4Identity(), null);
+    mat.fromArray(rel);
+    const min = bb.min, max = bb.max;
+    const corners = [
+      [min.x, min.y, min.z], [max.x, min.y, min.z], [max.x, max.y, min.z], [min.x, max.y, min.z],
+      [min.x, min.y, max.z], [max.x, min.y, max.z], [max.x, max.y, max.z], [min.x, max.y, max.z]
+    ].map((p) => { v.set(p[0], p[1], p[2]).applyMatrix4(mat); return [v.x, v.y, v.z]; });
+    const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+    for (const [a, b] of edges) out.push(...corners[a], ...corners[b]);
+    const instances = surface.instanceMatrices || surface.instanceMatrix;
+    if (instances && instances.length) {
+      const count = Math.min(24, Math.floor(instances.length / 16));
+      for (let i = 1; i < count; i++) {
+        const im = Array.from(instances.slice(i * 16, i * 16 + 16));
+        const relInst = relativeMatrix(buildingMatrix, raw ? Array.from(raw) : mat4Identity(), im);
+        mat.fromArray(relInst);
+        const shifted = [
+          [min.x, min.y, min.z], [max.x, min.y, min.z], [max.x, max.y, min.z], [min.x, max.y, min.z],
+          [min.x, min.y, max.z], [max.x, min.y, max.z], [max.x, max.y, max.z], [min.x, max.y, max.z]
+        ].map((p) => { v.set(p[0], p[1], p[2]).applyMatrix4(mat); return [v.x, v.y, v.z]; });
+        for (const [a, b] of edges) out.push(...shifted[a], ...shifted[b]);
+      }
+    }
+  }
+  return out;
+}
+
+function createGenericGeometryLines(building) {
+  const custom = building?.wireframe || building?.adapter?.getWireframe?.();
+  const positions = Array.isArray(custom) && custom.length ? Array.from(custom) : fallbackWireframe(building);
+  if (!positions.length) return emptyOverlay('generic-geometry-lines');
+  const group = new THREE.Group();
+  group.name = 'generic-geometry-lines';
+  group.visible = false;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, Number(building?.height || 100) / 2, 0), Math.max(200, Number(building?.height || 100)));
+  const material = new THREE.LineBasicMaterial({ color: 0x2f9dff, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending });
+  const glowMaterial = new THREE.LineBasicMaterial({ color: 0x0d4f8f, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending });
+  const lines = new THREE.LineSegments(geometry, material);
+  const glow = new THREE.LineSegments(geometry, glowMaterial);
+  lines.frustumCulled = false; glow.frustumCulled = false;
+  group.add(glow, lines);
+  return {
+    group,
+    getOpacity() { return material.opacity / 0.95; },
+    setOpacity(v) {
+      const o = Math.max(0, Math.min(1, v));
+      group.visible = o > 1e-3;
+      material.opacity = o * 0.95;
+      glowMaterial.opacity = o * 0.35;
+    },
+    dispose() { geometry.dispose(); material.dispose(); glowMaterial.dispose(); }
+  };
+}
+
+export function createModeController({ scene, generator, renderer, matrix, visibility = null, building = null, environment = null, options = {} }) {
+  const generic = !!building;
+  const sky = generic ? null : (scene?.getObjectByName?.('sky') || null);
+  const sun = generic ? null : (scene?.getObjectByName?.('sun') || null);
   const backgroundColor = new THREE.Color(0x020806);
   const scratchBackground = new THREE.Color(); // 过渡期每帧复用，避免持续分配
+  const transitionDuration = Math.max(0.05, Number.isFinite(options.transitionDuration) ? options.transitionDuration : 1.2);
 
-  const nightLights = createNightLights(generator);
-  const geometryLines = createGeometryLines(generator);
-  scene.add(nightLights.group, geometryLines.group);
+  // 环境所有权：Legacy Stage 5 保持原有全局写入；通用建筑只通过注入接口请求环境变化
+  const legacyEnv = {
+    snapshot() {
+      return {
+        exposure: renderer.toneMappingExposure,
+        background: scene.background,
+        environment: scene.environment,
+        skyVisible: sky ? sky.visible : true,
+        sunShadow: sun ? sun.castShadow : true
+      };
+    },
+    apply(fromEnv, toEnv, t) {
+      renderer.toneMappingExposure = fromEnv.exposure + (toEnv.exposure - fromEnv.exposure) * t;
+      if (toEnv.background && fromEnv.background) {
+        scene.background = scratchBackground.copy(fromEnv.background).lerp(toEnv.background, t);
+      } else if (t >= 0.5) {
+        scene.background = toEnv.background;
+      }
+      const half = t >= 0.5;
+      scene.environment = half ? toEnv.environment : fromEnv.environment;
+      if (sky) sky.visible = half ? toEnv.sky : fromEnv.skyVisible;
+      if (sun && sun.castShadow !== (half ? toEnv.shadow : fromEnv.sunShadow)) {
+        sun.castShadow = half ? toEnv.shadow : fromEnv.sunShadow;
+        if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
+      }
+    }
+  };
+  const noopEnv = { snapshot() { return {}; }, apply() {} };
+  const envAdapter = generic
+    ? (environment && typeof environment.snapshot === 'function' && typeof environment.apply === 'function' ? environment : noopEnv)
+    : legacyEnv;
+  const base = envAdapter.snapshot();
+  const initialBuildingVisible = generic && building?.root ? building.root.visible !== false : true;
 
-  // 覆盖层透明度也纳入预设与快照：中途切换时从当前透明度插值，而不是布尔反相（避免跳变）
+  // 覆盖层：Legacy 用 Burj 专用推导；通用建筑只消费能力接口，缺能力安全降级
+  const overlayParent = generic ? new THREE.Group() : scene;
+  if (generic) {
+    overlayParent.name = 'generic-mode-overlays';
+    overlayParent.matrixAutoUpdate = false;
+    scene.add(overlayParent);
+  }
+  let nightLights = null, geometryLines = null;
+  try {
+    nightLights = generic ? createGenericNightLights(building) : createNightLights(generator);
+    geometryLines = generic ? createGenericGeometryLines(building) : createGeometryLines(generator);
+    overlayParent.add(nightLights.group, geometryLines.group);
+  } catch (err) {
+    nightLights?.dispose?.();
+    geometryLines?.dispose?.();
+    if (generic) scene.remove(overlayParent);
+    throw err;
+  }
+
   const PRESETS = {
-    [MODE.DAY]: { exposure: base.exposure, background: base.background, environment: base.environment, sky: base.skyVisible, shadow: base.sunShadow, facade: true, matrix: false, night: 0, geometry: 0 },
-    [MODE.NIGHT]: { exposure: 0.55, background: new THREE.Color(0x050b18), environment: null, sky: false, shadow: false, facade: true, matrix: false, night: 1, geometry: 0 },
-    [MODE.GEOMETRY]: { exposure: 0.3, background: new THREE.Color(0x0a1016), environment: null, sky: false, shadow: false, facade: true, matrix: false, night: 0, geometry: 1 },
-    [MODE.MATRIX]: { exposure: 0.18, background: backgroundColor, environment: null, sky: false, shadow: false, facade: false, matrix: true, night: 0, geometry: 0 }
+    [MODE.DAY]: { ...base, facade: true, matrix: false, night: 0, geometry: 0 },
+    [MODE.NIGHT]: {
+      ...base,
+      background: generic ? null : new THREE.Color(0x050b18),
+      environment: generic ? undefined : null,
+      exposure: generic ? undefined : 0.55,
+      sky: generic ? undefined : false,
+      shadow: generic ? undefined : false,
+      facade: true, matrix: false, night: 1, geometry: 0
+    },
+    [MODE.GEOMETRY]: {
+      ...base,
+      background: generic ? null : new THREE.Color(0x0a1016),
+      environment: generic ? undefined : null,
+      exposure: generic ? undefined : 0.3,
+      sky: generic ? undefined : false,
+      shadow: generic ? undefined : false,
+      facade: true, matrix: false, night: 0, geometry: 1
+    },
+    [MODE.MATRIX]: {
+      ...base,
+      background: generic ? null : backgroundColor,
+      environment: generic ? undefined : null,
+      exposure: generic ? undefined : 0.18,
+      sky: generic ? undefined : false,
+      shadow: generic ? undefined : false,
+      facade: false, matrix: true, night: 0, geometry: 0
+    }
   };
 
   let current = MODE.DAY;
@@ -356,55 +599,58 @@ export function createModeController({ scene, generator, renderer, matrix, visib
   let to = { ...PRESETS[MODE.DAY] };
   let transition = 1;
   let disposed = false;
+  let showLock = false;
 
-  // 覆盖层有两层控制：模式预设给出“基准透明度”，演出进度（解构/重组）再整体压暗。
-  // 这样 Night 窗格灯光不会在建筑溶解后仍留在原地。
   let showProgress = 0;
   let baseNight = nightLights.getOpacity();
   let baseGeometry = geometryLines.getOpacity();
 
   function refreshOverlays() {
-    const visibilityScale = showVisibilityScale(showProgress);
-    nightLights.setOpacity(baseNight * visibilityScale);
-    geometryLines.setOpacity(baseGeometry * visibilityScale);
+    const scale = showVisibilityScale(showProgress);
+    nightLights.setOpacity(baseNight * scale);
+    geometryLines.setOpacity(baseGeometry * scale);
+  }
+
+  function facadeVisible() {
+    return generic
+      ? (typeof building.getFacadeVisible === 'function' ? !!building.getFacadeVisible() : true)
+      : (generator?._facadeGroup?.visible ?? true);
+  }
+
+  function setFacadeVisible(value) {
+    if (generic) {
+      if (typeof building.setFacadeVisible === 'function') building.setFacadeVisible(value);
+    } else if (generator && typeof generator.setFacadeVisible === 'function') {
+      generator.setFacadeVisible(value);
+    }
   }
 
   function snapshot() {
+    const env = envAdapter.snapshot();
     return {
-      exposure: renderer.toneMappingExposure,
-      background: scene.background ? scene.background.clone() : null,
-      environment: scene.environment,
-      skyVisible: sky ? sky.visible : true,
-      sunShadow: sun ? sun.castShadow : true,
-      facade: generator?._facadeGroup?.visible ?? true,
+      ...env,
+      background: env.background ? env.background.clone() : null,
+      facade: facadeVisible(),
       night: baseNight,
       geometry: baseGeometry
     };
   }
 
   function apply(p, t) {
-    renderer.toneMappingExposure = from.exposure + (p.exposure - from.exposure) * t;
-    if (p.background && from.background) {
-      scene.background = scratchBackground.copy(from.background).lerp(p.background, t);
-    } else if (t >= 0.5) {
-      scene.background = p.background;
+    if (generic && building?.root) {
+      building.root.updateWorldMatrix?.(true, false);
+      overlayParent.matrix.copy(building.root.matrixWorld);
+      overlayParent.matrixWorldNeedsUpdate = true;
     }
+    envAdapter.apply(from, p, t);
     const half = t >= 0.5;
-    scene.environment = half ? p.environment : from.environment;
-    if (sky) sky.visible = half ? p.sky : from.skyVisible;
-    if (sun && sun.castShadow !== (half ? p.shadow : from.sunShadow)) {
-      sun.castShadow = half ? p.shadow : from.sunShadow;
-      // autoUpdate=false：阴影开关变化后必须主动失效，否则沿用旧阴影贴图
-      if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
-    }
-    if (generator && typeof generator.setFacadeVisible === 'function') {
-      generator.setFacadeVisible(half ? p.facade : from.facade);
-    }
-    // Geometry：隐藏不透明建筑主体，只保留全息线框（仍为真实 3D）
-    // 写入统一走 visibility 控制器，与调试视图的可见性互不覆盖
+    setFacadeVisible(half ? p.facade : from.facade);
     const modeVisible = !(half && current === MODE.GEOMETRY);
     if (visibility) visibility.setModeVisible(modeVisible);
-    else if (generator?.group) generator.group.visible = modeVisible;
+    else {
+      const root = generic ? building?.root : generator?.group;
+      if (root) root.visible = modeVisible;
+    }
     if (matrix) {
       matrix.setActive(half ? p.matrix : from.matrix);
       if (half && p.matrix) matrix.setDissolve(0);
@@ -416,11 +662,15 @@ export function createModeController({ scene, generator, renderer, matrix, visib
 
   const api = {
     get mode() { return current; },
+    get targetMode() { return current; },
     get transitioning() { return transition < 1; },
+    get showLock() { return showLock; },
+    get generic() { return generic; },
 
-    /** 切换模式；中途再次调用会从当前插值状态反向，不跳变 */
+    setShowLock(value) { showLock = !!value; },
+
     setMode(next) {
-      if (disposed || !PRESETS[next] || next === current) return false;
+      if (disposed || showLock || !PRESETS[next] || next === current) return false;
       from = snapshot();
       from.matrix = !!(matrix && matrix.active);
       current = next;
@@ -431,11 +681,10 @@ export function createModeController({ scene, generator, renderer, matrix, visib
 
     update(dt) {
       if (disposed || transition >= 1) return;
-      transition = Math.min(1, transition + Math.min(Math.max(dt || 0, 0), 0.05) / 1.2);
+      transition = Math.min(1, transition + Math.min(Math.max(dt || 0, 0), 0.05) / transitionDuration);
       apply(to, transition);
     },
 
-    /** 演出进度 [0,1]：解构时同步淡出 Night/Geometry 覆盖层，重组时恢复 */
     setShowProgress(value) {
       if (disposed) return;
       const v = Math.max(0, Math.min(1, Number(value) || 0));
@@ -447,7 +696,13 @@ export function createModeController({ scene, generator, renderer, matrix, visib
     dispose() {
       if (disposed) return;
       disposed = true;
-      scene.remove(nightLights.group, geometryLines.group);
+      if (generic) {
+        scene.remove(overlayParent);
+        if (visibility) visibility.setModeVisible(true); // 只释放模式标志，不覆盖 debug/show
+        else if (building?.root) building.root.visible = initialBuildingVisible;
+      } else {
+        scene.remove(nightLights.group, geometryLines.group);
+      }
       nightLights.dispose();
       geometryLines.dispose();
     }

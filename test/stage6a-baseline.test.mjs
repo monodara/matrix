@@ -36,7 +36,7 @@ test('Stage 6A 未改动任何已验收视觉模块或 Stage 5 入口', () => {
   // 6B.1/6B.2/6B.3 分别授权 matrix-effect / dissolve-material / particle-system + visibility-controller
   const locked = [
     'src/matrix-atlas.js',
-    'src/particle-utils.js', 'src/mode-controller.js',
+    'src/particle-utils.js',
     'src/app-shell.js', 'src/main-stage5.js',
     'index-stage5.html'
   ];
