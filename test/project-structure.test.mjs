@@ -83,6 +83,50 @@ test('模式覆盖层透明度参与快照与插值（防止中断切换跳变�
   }
 });
 
+test('建筑可见性由单一控制器写入', () => {
+  const visibility = read(join(SRC, 'visibility-controller.js'));
+  assert.match(visibility, /modeVisible && debugVisible/);
+  const modes = read(join(SRC, 'mode-controller.js'));
+  const particles = read(join(SRC, 'particle-system.js'));
+  assert.match(modes, /visibility\.setModeVisible\(/, '模式控制器必须委托给可见性控制器');
+  assert.match(particles, /visibility\.setDebugVisible\(/, '调试视图必须委托给可见性控制器');
+  for (const stage of ['main-stage4.js', 'main-stage5.js']) {
+    const source = read(join(SRC, stage));
+    assert.match(source, /createVisibilityController\(/, `${stage} 必须创建可见性控制器`);
+    assert.match(source, /visibility: app\.visibility/, `${stage} 必须把控制器注入两个模块`);
+  }
+});
+
+test('调试进度不会产生不可表示状态', () => {
+  const source = read(join(SRC, 'particle-system.js'));
+  assert.match(source, /progress <= 1e-6 \? STATE\.INTACT[\s\S]{0,40}STATE\.DISINTEGRATING/);
+});
+
+test('零透明度覆盖层不参与绘制', () => {
+  const source = read(join(SRC, 'mode-controller.js'));
+  assert.equal((source.match(/group\.visible = o > 1e-3/g) || []).length, 2);
+  assert.equal((source.match(/group\.visible = false/g) || []).length, 2);
+});
+
+test('溶解材质按原材质去重，HUD 统计与背景色复用缓存', () => {
+  const dissolve = read(join(SRC, 'dissolve-material.js'));
+  assert.match(dissolve, /cloneByOriginal/);
+  assert.doesNotMatch(dissolve, /clones\.includes\(mat\)/);
+  const modes = read(join(SRC, 'mode-controller.js'));
+  assert.match(modes, /scratchBackground\.copy\(from\.background\)/);
+  assert.doesNotMatch(modes, /from\.background\.clone\(\)\.lerp/);
+  const particles = read(join(SRC, 'particle-system.js'));
+  assert.match(particles, /countsSnapshot \|\| \(countsSnapshot = categoryCounts\.slice\(\)\)/);
+  assert.match(particles, /categoryNames: CATEGORY_NAMES_FROZEN/);
+});
+
+test('测试目录与行尾配置保持整洁', () => {
+  const files = readdirSync(join(ROOT, 'test'));
+  assert.deepEqual(files.filter((n) => n.endsWith('.py')), [], '不应残留无关 Python 文件');
+  const attrs = read(join(ROOT, '.gitattributes'));
+  assert.match(attrs, /\* text=auto eol=lf/);
+});
+
 test('Stage 3/4/5 复用共享 AppShell，不再复制应用壳层', () => {
   for (const stage of ['main-stage3.js', 'main-stage4.js', 'main-stage5.js']) {
     const source = read(join(SRC, stage));

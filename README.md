@@ -62,7 +62,7 @@ HUD 显示模式、高度、退台数、模型三角形数、绘制三角形数�
 | `screenshots/` | 人工验收截图 |
 | `baseline/stage2-accepted/` | 冻结基线指针（源码在 git 标签 `stage2-baseline`） |
 | `tools/sync-importmap.mjs` | importmap 版本同步/校验 |
-| `test/` | Node 自动化测试（`stage4a-utils`、`project-structure`）；另有 3 个无关 Python 遗留文件 |
+| `test/` | Node 自动化测试（`stage4a-utils`、`project-structure`） |
 | `.github/workflows/ci.yml` | Node 静态检查、单测与 importmap 一致性 |
 
 ## 测试
@@ -72,7 +72,7 @@ node --test test/*.test.mjs
 node tools/sync-importmap.mjs --check
 ```
 
-当前 13 项测试通过（状态机/稳定 ID/配额 + 项目结构、importmap 一致性与模式插值守卫）。浏览器实测、性能采样与 100 轮生命周期压测见 `reports/AUDIT_VERIFICATION.md`；各阶段人工验收见 `reports/STAGE*_TEST_REPORT.md`。本机 headless 环境存在约 32 FPS 上限，不能据此判断 60 FPS 目标。Firefox / Safari / 真机与 Playwright 自动化尚未运行（见“已知限制”）。
+当前 18 项测试通过（状态机/稳定 ID/配额 + 项目结构、importmap 一致性、模式插值、可见性单一所有者、覆盖层剔除、资源缓存与工程卫生守卫）。浏览器实测、性能采样与 100 轮生命周期压测见 `reports/AUDIT_VERIFICATION.md`；各阶段人工验收见 `reports/STAGE*_TEST_REPORT.md`。本机 headless 环境存在约 32 FPS 上限，不能据此判断 60 FPS 目标。Firefox / Safari / 真机与 Playwright 自动化尚未运行（见“已知限制”）。
 
 ## 常用接口
 
@@ -122,7 +122,7 @@ window.__burjParticles.getStats();             // state / progress / counts
 - 阴影贴图 `autoUpdate=false`：模式切换与溶解会主动失效；其他几何变化需手动设置 `shadowMap.needsUpdate`。
 - `sampleSurface` 首次调用会构建约 40 MB 的面积表。
 - `index-stage1.html` 当前启动失败：`src/burj-generator.js` 的 `_buildPodiumGeometry` 报 `pp.tiers is not iterable`（归档阶段，未在本轮范围内修复）。
-- `test/` 中 3 个 Python 文件与本项目渲染无关；未接入 Playwright 浏览器自动化。
+- 未接入 Playwright 浏览器自动化（跨浏览器/真机未测）。
 - 尖塔、裙楼与入口尺寸读取 `BURJ_PARAMS`；修改会改变已验收外观，需重新验收。
 
 ## 基线回退

@@ -23,6 +23,8 @@ import {
   settleState
 } from './particle-utils.js';
 
+const CATEGORY_NAMES_FROZEN = Object.freeze(CATEGORY_NAMES.slice());
+
 const DEFAULT_QUALITY = Object.freeze({
   low: 20000,
   mid: 60000,
@@ -280,7 +282,7 @@ function sampleInstanced(mesh, count, seed, category, sink) {
  * 创建 Stage 4A 粒子系统。
  * @param {object} ctx {scene, generator, renderer, options}
  */
-export function createParticleSystem({ scene, generator, renderer, matrix = null, options = {} }) {
+export function createParticleSystem({ scene, generator, renderer, matrix = null, visibility = null, options = {} }) {
   const qualityName = options.quality || 'mid';
   const total = Math.max(1000, Math.floor(options.particleCount || DEFAULT_QUALITY[qualityName] || DEFAULT_QUALITY.mid));
   const seed = Number.isFinite(options.seed) ? options.seed : 20100104;
@@ -309,6 +311,7 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
   };
 
   const categoryCounts = new Array(CATEGORY_COUNT).fill(0);
+  let countsSnapshot = null; // getStats() 的缓存，避免每次 HUD 刷新都复制数组
   let sampleMs = 0;
   let state = STATE.INTACT;
   let target = 0;
@@ -416,6 +419,7 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
     prepare() {
       if (disposed || ready || preparing) return;
       preparing = true;
+      countsSnapshot = null;
       const started = (typeof performance !== 'undefined' ? performance.now() : Date.now());
       const surfaces = generator?.getSurfaceGeometries?.() || [];
       const meshes = generator?.getFacadeMeshes?.() || {};
@@ -493,6 +497,7 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
         fillScatter();
         buildGpuObjects();
         sampleMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+        countsSnapshot = null;
         preparing = false;
       });
 
@@ -556,7 +561,10 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
         dissolve.reset();
         uniforms.uFloatTime.value = 0;
       }
-      state = progress >= 1 ? STATE.PARTICLES : progress <= 0 ? STATE.INTACT : state;
+      // 中间进度必须落在过渡态，否则 settleState() 永远无法纠正，留下“半溶解但 INTACT”的不可表示状态
+      state = progress >= 1 - 1e-6 ? STATE.PARTICLES
+        : progress <= 1e-6 ? STATE.INTACT
+        : STATE.DISINTEGRATING;
       points.visible = true;
     },
 
@@ -580,10 +588,11 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
     /** 调试视图：'building' | 'particles' | 'both' | 'scattered' */
     setDebugView(mode) {
       if (disposed || !ready) return;
-      const building = generator.group;
       const showBuilding = mode === 'building' || mode === 'both';
       const showParticles = mode !== 'building';
-      if (building) building.visible = showBuilding;
+      // 可见性由共享控制器统一写入，避免与模式切换互相覆盖
+      if (visibility) visibility.setDebugVisible(showBuilding);
+      else if (generator.group) generator.group.visible = showBuilding;
       points.visible = showParticles;
       if (mode === 'scattered') this.setProgress(1);
       if (mode === 'particles' || mode === 'both') this.setProgress(0);
@@ -613,8 +622,8 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
       return {
         total,
         prepared: sink.cursor,
-        categoryCounts: categoryCounts.slice(),
-        categoryNames: CATEGORY_NAMES.slice(),
+        categoryCounts: countsSnapshot || (countsSnapshot = categoryCounts.slice()),
+        categoryNames: CATEGORY_NAMES_FROZEN,
         sampleMs: Math.round(sampleMs),
         state,
         progress: +progress.toFixed(3),

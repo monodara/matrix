@@ -1,0 +1,8 @@
+# 统一仓库内文本文件为 LF，避免 Windows 下每次提交的 CRLF 警告与无意义 diff
+* text=auto eol=lf
+
+# 二进制资源不做文本规范化
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.zip binary

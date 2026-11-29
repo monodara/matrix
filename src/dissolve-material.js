@@ -93,6 +93,7 @@ export function createDissolveController({ generator, scene, renderer }) {
   const heightUniform = { value: Number(generator?.data?.totalHeight || 828) };
   const originals = [];
   const clones = [];
+  const cloneByOriginal = new Map(); // 共享材质只克隆一次
   let applied = false;
   let disposed = false;
 
@@ -100,7 +101,8 @@ export function createDissolveController({ generator, scene, renderer }) {
   const saved = { sunShadow: null, needsUpdate: false };
 
   function setupMaterial(mat) {
-    if (!mat || clones.includes(mat)) return mat;
+    if (!mat) return mat;
+    if (cloneByOriginal.has(mat)) return cloneByOriginal.get(mat);
     const clone = mat.clone();
     clone.onBeforeCompile = (shader) => {
       shader.uniforms.uDissolve = dissolveUniform;
@@ -133,6 +135,7 @@ export function createDissolveController({ generator, scene, renderer }) {
     };
     clone.customProgramCacheKey = () => 'stage4b-dissolve-v1';
     clones.push(clone);
+    cloneByOriginal.set(mat, clone);
     return clone;
   }
 
@@ -200,6 +203,7 @@ export function createDissolveController({ generator, scene, renderer }) {
       this.endShadowless();
       for (const m of clones) m.dispose();
       clones.length = 0;
+      cloneByOriginal.clear();
       originals.length = 0;
     }
   };

@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { createMatrixEffect } from './matrix-effect.js';
 import { createParticleSystem } from './particle-system.js';
+import { createVisibilityController } from './visibility-controller.js';
 import { AppShell, setText, formatInt, boot } from './app-shell.js';
 
 const MATRIX_BACKGROUND = new THREE.Color(0x020806);
@@ -103,11 +104,13 @@ boot((container) => new AppShell(container, {
     };
 
     const quality = new URLSearchParams(location.search).get('quality') || 'mid';
+    app.visibility = createVisibilityController(app.generator);
     app.particles = createParticleSystem({
       scene: app.scene,
       generator: app.generator,
       renderer: app.renderer,
       matrix: app.matrix,
+      visibility: app.visibility,
       options: { quality, seed: CONFIG.seed }
     });
     window.__burjParticles = app.particles;

@@ -87,6 +87,7 @@ function createWallWash(generator) {
 function createNightLights(generator) {
   const group = new THREE.Group();
   group.name = 'stage5-night-lights';
+  group.visible = false; // 透明度归零时完全不提交绘制
   const sample = generator?.sampleFacade?.(12000, { seed: 91017 });
   let pointsGeometry = null;
   let pointsMaterial = null;
@@ -172,6 +173,7 @@ function createNightLights(generator) {
     },
     setOpacity(v) {
       const o = Math.max(0, Math.min(1, v));
+      group.visible = o > 1e-3;
       if (pointsMaterial) pointsMaterial.opacity = o;
       if (ribbonMaterial) ribbonMaterial.opacity = o;
       if (wash) wash.material.opacity = o * 0.6;
@@ -194,6 +196,7 @@ function createNightLights(generator) {
 function createGeometryLines(generator) {
   const group = new THREE.Group();
   group.name = 'stage5-geometry-lines';
+  group.visible = false; // 透明度归零时完全不提交绘制
   const material = new THREE.LineBasicMaterial({
     color: 0x2f9dff,
     transparent: true,
@@ -305,6 +308,7 @@ function createGeometryLines(generator) {
     getOpacity() { return material.opacity / 0.95; },
     setOpacity(v) {
       const o = Math.max(0, Math.min(1, v));
+      group.visible = o > 1e-3;
       material.opacity = o * 0.95;
       glowMaterial.opacity = o * 0.35;
     },
@@ -316,7 +320,7 @@ function createGeometryLines(generator) {
  * 创建四模式控制器。
  * @param {object} ctx {scene, generator, renderer, matrix}
  */
-export function createModeController({ scene, generator, renderer, matrix }) {
+export function createModeController({ scene, generator, renderer, matrix, visibility = null }) {
   const sky = scene?.getObjectByName?.('sky') || null;
   const sun = scene?.getObjectByName?.('sun') || null;
   const base = {
@@ -327,6 +331,7 @@ export function createModeController({ scene, generator, renderer, matrix }) {
     sunShadow: sun ? sun.castShadow : true
   };
   const backgroundColor = new THREE.Color(0x020806);
+  const scratchBackground = new THREE.Color(); // 过渡期每帧复用，避免持续分配
 
   const nightLights = createNightLights(generator);
   const geometryLines = createGeometryLines(generator);
@@ -367,7 +372,7 @@ export function createModeController({ scene, generator, renderer, matrix }) {
   function apply(p, t) {
     renderer.toneMappingExposure = from.exposure + (p.exposure - from.exposure) * t;
     if (p.background && from.background) {
-      scene.background = from.background.clone().lerp(p.background, t);
+      scene.background = scratchBackground.copy(from.background).lerp(p.background, t);
     } else if (t >= 0.5) {
       scene.background = p.background;
     }
@@ -383,9 +388,10 @@ export function createModeController({ scene, generator, renderer, matrix }) {
       generator.setFacadeVisible(half ? p.facade : from.facade);
     }
     // Geometry：隐藏不透明建筑主体，只保留全息线框（仍为真实 3D）
-    if (generator?.group) {
-      generator.group.visible = !(half && current === MODE.GEOMETRY);
-    }
+    // 写入统一走 visibility 控制器，与调试视图的可见性互不覆盖
+    const modeVisible = !(half && current === MODE.GEOMETRY);
+    if (visibility) visibility.setModeVisible(modeVisible);
+    else if (generator?.group) generator.group.visible = modeVisible;
     if (matrix) {
       matrix.setActive(half ? p.matrix : from.matrix);
       if (half && p.matrix) matrix.setDissolve(0);

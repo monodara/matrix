@@ -87,4 +87,12 @@ Stage 5 四模式共享建筑与相机、平滑可中断切换已实现并通过
 - 修复中断切换时覆盖层透明度跳变：`mode-controller.js` 的 Night/Geometry 透明度纳入 `snapshot()` 与 `PRESETS`，`apply()` 从当前值插值（浏览器实测 0.417 → 0.417，修复前为 0.417 → 1.0）。
 - 删除 Stage 5 中已死的 `_toggleMatrix()` / `_dayVisuals` / `matrixMode`；HUD MODE 改由 `modeController.mode` 驱动，模式切换后同步更新。
 - `sun.castShadow` 变化时主动设置 `shadowMap.needsUpdate`（`autoUpdate=false`）。
-- 新增 `package.json`（仅脚本）、`tools/sync-importmap.mjs`、`test/project-structure.test.mjs`、`.github/workflows/ci.yml`；现有 13 项 Node 测试全部通过。
+- 新增 `package.json`（仅脚本）、`tools/sync-importmap.mjs`、`test/project-structure.test.mjs`、`.github/workflows/ci.yml`；现有 18 项 Node 测试全部通过。
+
+## 9. 2026-11-29 剩余缺陷修复
+
+1. 建筑可见性改为单一所有者 `src/visibility-controller.js`：模式（Geometry 隐藏实体）与调试视图（V 键）各自持有布尔标志，最终值取逻辑与；`mode-controller.js` / `particle-system.js` 不再互相覆盖。
+2. `setProgress()` 中间进度落到 `DISINTEGRATING`，消除“半溶解但 INTACT”的不可表示状态。
+3. Night / Geometry 覆盖层透明度归零时 `group.visible=false`，不再提交零透明度绘制；Day 模式复测回到 27 draw calls / 752,402 三角形，与 Stage 2 基线一致。
+4. 溶解材质按原材质用 `Map` 去重；过渡期背景色复用 scratch Color；HUD 统计复用缓存数组。
+5. 删除 `test/` 下 3 个无关 Python 文件；新增 `.gitattributes` 统一 LF 行尾。
