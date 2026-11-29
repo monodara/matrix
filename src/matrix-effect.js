@@ -11,25 +11,22 @@
 import * as THREE from 'three';
 import { createAtlas } from './matrix-atlas.js';
 import { NOISE_GLSL } from './dissolve-material.js';
+import { LEGACY_MATRIX_DEFAULTS, resolveMatrixOptions, mappingMode } from './world/matrix-options.js';
+import {
+  relativeMatrix,
+  mat4Identity,
+  geometryPointToBuildingLocal,
+  geometryNormalToBuildingLocal
+} from './world/legacy-adapter.js';
 
-/** 默认参数；全部可通过 setOptions() 覆盖 */
-export const MATRIX_DEFAULTS = Object.freeze({
-  speed: 20,             // 纵向流速（m/s）
-  columnCount: 112,      // 周向列数（覆盖更均匀）
-  rowHeightMeters: 4.8,  // 字符行高（约 1.3 层，兼顾可读性与柱列密度）
-  tailLength: 180,       // 尾迹行数（约 864 m，超过全楼高度，保证字符不断档）
-  brightness: 1.5,
-  intensity: 1.7,
-  color: 0x39ff88,
-  seed: 20100104,
-  flicker: 0.18,
-  normalGate: 0.5,       // |normal.y| 大于此值的水平面被屏蔽（退台/屋面）
-  span: 860              // 头部循环高度范围（米），略大于建筑总高
-});
+/** 默认参数（与 Stage 3/4/5 完全一致）；全部可通过 setOptions() 覆盖 */
+export const MATRIX_DEFAULTS = LEGACY_MATRIX_DEFAULTS;
 
 const VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec3 vNormalW;
+  varying vec3 vLocalPos;
+  varying vec3 vLocalNormal;
   varying vec2 vUv;
 
   void main() {
@@ -42,6 +39,9 @@ const VERTEX_SHADER = /* glsl */ `
       transformedNormal = mat3(instanceMatrix) * normal;
     #endif
 
+    // Building Local：instanceMatrix 之后、modelMatrix 之前
+    vLocalPos = transformed;
+    vLocalNormal = normalize(transformedNormal);
     vec4 world = modelMatrix * vec4(transformed, 1.0);
     vWorldPos = world.xyz;
     vNormalW = normalize(mat3(modelMatrix) * transformedNormal);
@@ -64,6 +64,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uNormalGate;
   uniform float uDissolve;
   uniform float uTotalHeight;
+  uniform float uMapping;
+  uniform float uPlanarWidth;
   uniform vec3 uColor;
   uniform sampler2D uAtlas;
   uniform vec2 uAtlasGrid;
@@ -71,6 +73,8 @@ const FRAGMENT_SHADER = /* glsl */ `
 
   varying vec3 vWorldPos;
   varying vec3 vNormalW;
+  varying vec3 vLocalPos;
+  varying vec3 vLocalNormal;
   varying vec2 vUv;
 
   ${NOISE_GLSL}
@@ -89,14 +93,16 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
-    // 4C：字符随建筑同步溶解；外移副本回退 0.25 m 还原原表面坐标
-    if (uDissolve > s4b_release(vWorldPos - vNormalW * 0.25, uTotalHeight)) discard;
+    // 4C：字符随建筑同步溶解；坐标改用 Building Local，建筑平移/旋转后仍贴合
+    if (uDissolve > s4b_release(vLocalPos - vLocalNormal * 0.25, uTotalHeight)) discard;
     // 水平面（退台平台、屋面、裙楼顶面）不绘制字符
-    if (abs(vNormalW.y) > uNormalGate) discard;
+    if (abs(vLocalNormal.y) > uNormalGate) discard;
 
-    // 实测 tower 的 uv.x 范围为 [-5.39, 5.39]，并非可靠的 0–1 周向坐标；
-    // 统一用世界 XZ 角度映射，保证三块表面列位置一致且随相机旋转稳定。
-    float azimuth = atan(vWorldPos.z, vWorldPos.x) / 6.28318530718 + 0.5;
+    // 默认仍为周向映射（与旧版一致；旧版用世界 XZ，当前 root 为单位变换时数值相同）。
+    // uMapping>0.5 为未来专用映射预留：planar 用局部 X，uv 用表面 UV。
+    float azimuth = atan(vLocalPos.z, vLocalPos.x) / 6.28318530718 + 0.5;
+    if (uMapping > 1.5) azimuth = vUv.x;
+    else if (uMapping > 0.5) azimuth = vLocalPos.x / max(0.001, uPlanarWidth) + 0.5;
 
     float colF = azimuth * uColumnCount;
     float col = floor(colF);
@@ -109,7 +115,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // 亮头上下都延伸尾迹（上方更亮），保证每列始终覆盖整栋楼、字符不断档
     float headY = mod(phase - uTime * speed, uSpan);
-    float signedDist = vWorldPos.y - headY;
+    float signedDist = vLocalPos.y - headY;
     float dist = abs(signedDist);
     float tailMeters = uTail * uRowHeight;
     if (dist > tailMeters) discard;
@@ -121,7 +127,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // 行坐标带时间项：图案行世界高度 = k*rowHeight - uTime*speed - phase，
     // 与亮头 headY = phase - uTime*speed 同向向下，字符与亮头同步（A1 修复）
-    float row = (vWorldPos.y + uTime * speed + phase) / uRowHeight;
+    float row = (vLocalPos.y + uTime * speed + phase) / uRowHeight;
     float rowIndex = floor(row);
     float rowFrac = fract(row);
 
@@ -147,35 +153,60 @@ const FRAGMENT_SHADER = /* glsl */ `
  * 避免与墙体共面导致深度冲突（一部分字符嵌在墙里、一部分在外）。
  * 副本归矩阵模块所有，dispose 时释放；原建筑几何不受影响。
  */
-function offsetGeometry(source, distance) {
+function offsetGeometry(source, distance, buildingMatrix = null, meshMatrix = null, instanceMatrix = null) {
   const geometry = source.clone();
   const pos = geometry.attributes.position;
   const nrm = geometry.attributes.normal;
   if (!pos || !nrm) return geometry;
   for (let i = 0; i < pos.count; i++) {
-    pos.setXYZ(
-      i,
-      pos.getX(i) + nrm.getX(i) * distance,
-      pos.getY(i) + nrm.getY(i) * distance,
-      pos.getZ(i) + nrm.getZ(i) * distance
-    );
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    let nx = nrm.getX(i), ny = nrm.getY(i), nz = nrm.getZ(i);
+    if (buildingMatrix) {
+      const p = geometryPointToBuildingLocal([x, y, z], buildingMatrix, meshMatrix, instanceMatrix);
+      const n = geometryNormalToBuildingLocal([nx, ny, nz], buildingMatrix, meshMatrix, instanceMatrix);
+      [x, y, z] = p;
+      [nx, ny, nz] = n;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+    }
+    pos.setXYZ(i, x + nx * distance, y + ny * distance, z + nz * distance);
   }
   pos.needsUpdate = true;
+  if (buildingMatrix) nrm.needsUpdate = true;
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+function instanceArrays(surface) {
+  const raw = surface.instanceMatrices || surface.instanceMatrix;
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((m) => (Array.isArray(m) ? m : Array.from(m)));
+  }
+  if (raw.length && typeof raw === 'object') {
+    const count = raw.length / 16;
+    const out = [];
+    for (let i = 0; i < count; i++) out.push(Array.from(raw.slice(i * 16, i * 16 + 16)));
+    return out;
+  }
+  return [];
 }
 
 /**
  * 创建 Matrix 效果。
  * @param {object} ctx
  * @param {THREE.Scene} ctx.scene 目标场景
- * @param {object} ctx.generator 已 generate 的建筑生成器
- * @param {object} [ctx.options] 覆盖 MATRIX_DEFAULTS 的参数
+ * @param {object} ctx.generator 已 generate 的建筑生成器（兼容旧入口）
+ * @param {object} [ctx.building] 可选建筑描述 {root, surfaces, height}；提供时覆盖层挂到 root 并使用 Building Local
+ * @param {object} [ctx.options] 覆盖 MATRIX_DEFAULTS 的参数；可注入 atlas / mapping / totalHeight 等
  * @returns {{group: THREE.Group, active: boolean, setActive: Function, update: Function, resize: Function, setOptions: Function, dispose: Function}}
  */
-export function createMatrixEffect({ scene, generator, options = {} }) {
-  const cfg = { ...MATRIX_DEFAULTS, ...options };
-  const atlas = createAtlas({ seed: cfg.seed });
+export function createMatrixEffect({ scene, generator, building = null, options = {} }) {
+  const cfg = resolveMatrixOptions(options, {
+    totalHeight: building?.height ?? building?.totalHeight ?? generator?.data?.totalHeight
+  });
+  const ownsAtlas = !options.atlas;
+  const atlas = options.atlas || createAtlas({ seed: cfg.seed });
 
   const uniforms = {
     uTime: { value: 0 },
@@ -190,7 +221,9 @@ export function createMatrixEffect({ scene, generator, options = {} }) {
     uSpan: { value: cfg.span },
     uNormalGate: { value: cfg.normalGate },
     uDissolve: { value: 0 },
-    uTotalHeight: { value: Number(generator?.data?.totalHeight || 828) },
+    uTotalHeight: { value: cfg.totalHeight },
+    uMapping: { value: cfg.mappingMode },
+    uPlanarWidth: { value: cfg.planarWidth },
     uColor: { value: new THREE.Color(cfg.color) },
     uAtlas: { value: atlas.texture },
     uAtlasGrid: { value: new THREE.Vector2(atlas.cols, atlas.rows) },
@@ -221,15 +254,40 @@ export function createMatrixEffect({ scene, generator, options = {} }) {
   group.name = 'matrix-overlay';
   group.visible = true;
 
-  const surfaces = generator?.getSurfaceGeometries?.() || [];
+  // 建筑 root 是覆盖层的父节点；旧入口没有 building 时仍挂到 scene，行为与 Stage 3/4/5 一致
+  const parent = building?.root || scene;
+  if (building?.root && typeof building.root.updateMatrixWorld === 'function') {
+    building.root.updateMatrixWorld(true);
+  }
+  const surfaces = building?.surfaces || generator?.getSurfaceGeometries?.() || [];
+  const buildingMatrix = building
+    ? (building.root?.matrixWorld?.elements ? Array.from(building.root.matrixWorld.elements) : mat4Identity())
+    : (surfaces.some((s) => s?.matrixWorld) ? mat4Identity() : null);
   const ownedGeometries = [];
+  const ownedInstanced = [];
   for (const surface of surfaces) {
     if (!surface?.geometry) continue;
-    const geometry = offsetGeometry(surface.geometry, 0.25);
+    const meshMatrix = Array.isArray(surface.matrixWorld)
+      ? surface.matrixWorld.slice()
+      : (surface.matrixWorld?.elements ? Array.from(surface.matrixWorld.elements) : null);
+    const instances = instanceArrays(surface);
+    const geometry = offsetGeometry(surface.geometry, 0.25, buildingMatrix, meshMatrix, null);
     ownedGeometries.push(geometry);
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.name = `matrix-${surface.name}`;
-    group.add(mesh);
+    if (instances.length) {
+      const instanced = new THREE.InstancedMesh(geometry, material, instances.length);
+      for (let i = 0; i < instances.length; i++) {
+        const m = buildingMatrix ? relativeMatrix(buildingMatrix, meshMatrix, instances[i]) : instances[i];
+        instanced.setMatrixAt(i, new THREE.Matrix4().fromArray(m));
+      }
+      instanced.instanceMatrix.needsUpdate = true;
+      instanced.name = `matrix-${surface.name}`;
+      group.add(instanced);
+      ownedInstanced.push(instanced);
+    } else {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = `matrix-${surface.name}`;
+      group.add(mesh);
+    }
   }
 
   let active = false;
@@ -246,8 +304,8 @@ export function createMatrixEffect({ scene, generator, options = {} }) {
     setActive(next) {
       if (disposed || active === !!next) return;
       active = !!next;
-      if (active) scene.add(group);
-      else scene.remove(group);
+      if (active) parent.add(group);
+      else parent.remove(group);
     },
 
     /** 仅用 uniform 推进时间 */
@@ -273,6 +331,9 @@ export function createMatrixEffect({ scene, generator, options = {} }) {
       if (Number.isFinite(patch.span)) uniforms.uSpan.value = patch.span;
       if (Number.isFinite(patch.normalGate)) uniforms.uNormalGate.value = patch.normalGate;
       if (Number.isFinite(patch.color)) uniforms.uColor.value.set(patch.color);
+      if (Number.isFinite(patch.totalHeight)) uniforms.uTotalHeight.value = patch.totalHeight;
+      if (patch.mapping !== undefined) uniforms.uMapping.value = mappingMode(patch.mapping);
+      if (Number.isFinite(patch.planarWidth)) uniforms.uPlanarWidth.value = patch.planarWidth;
     },
 
     /** 4C：与建筑共用的溶解进度，驱动字符随建筑局部消失 */
@@ -286,11 +347,12 @@ export function createMatrixEffect({ scene, generator, options = {} }) {
       if (disposed) return;
       disposed = true;
       active = false; // A4：释放后状态与场景一致
-      scene.remove(group);
+      parent.remove(group);
       group.clear();
+      for (const instanced of ownedInstanced) instanced.dispose();
       for (const geometry of ownedGeometries) geometry.dispose();
       material.dispose();
-      atlas.dispose();
+      if (ownsAtlas) atlas.dispose();
     }
   };
 }
