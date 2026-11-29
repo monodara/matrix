@@ -167,6 +167,9 @@ function createNightLights(generator) {
 
   return {
     group,
+    getOpacity() {
+      return pointsMaterial ? pointsMaterial.opacity : (ribbonMaterial ? ribbonMaterial.opacity : 0);
+    },
     setOpacity(v) {
       const o = Math.max(0, Math.min(1, v));
       if (pointsMaterial) pointsMaterial.opacity = o;
@@ -299,6 +302,7 @@ function createGeometryLines(generator) {
   group.add(glow, lines);
   return {
     group,
+    getOpacity() { return material.opacity / 0.95; },
     setOpacity(v) {
       const o = Math.max(0, Math.min(1, v));
       material.opacity = o * 0.95;
@@ -328,15 +332,21 @@ export function createModeController({ scene, generator, renderer, matrix }) {
   const geometryLines = createGeometryLines(generator);
   scene.add(nightLights.group, geometryLines.group);
 
+  // 覆盖层透明度也纳入预设与快照：中途切换时从当前透明度插值，而不是布尔反相（避免跳变）
   const PRESETS = {
-    [MODE.DAY]: { exposure: base.exposure, background: base.background, environment: base.environment, sky: base.skyVisible, shadow: base.sunShadow, facade: true, matrix: false },
-    [MODE.NIGHT]: { exposure: 0.55, background: new THREE.Color(0x050b18), environment: null, sky: false, shadow: false, facade: true, matrix: false },
-    [MODE.GEOMETRY]: { exposure: 0.3, background: new THREE.Color(0x0a1016), environment: null, sky: false, shadow: false, facade: true, matrix: false },
-    [MODE.MATRIX]: { exposure: 0.18, background: backgroundColor, environment: null, sky: false, shadow: false, facade: false, matrix: true }
+    [MODE.DAY]: { exposure: base.exposure, background: base.background, environment: base.environment, sky: base.skyVisible, shadow: base.sunShadow, facade: true, matrix: false, night: 0, geometry: 0 },
+    [MODE.NIGHT]: { exposure: 0.55, background: new THREE.Color(0x050b18), environment: null, sky: false, shadow: false, facade: true, matrix: false, night: 1, geometry: 0 },
+    [MODE.GEOMETRY]: { exposure: 0.3, background: new THREE.Color(0x0a1016), environment: null, sky: false, shadow: false, facade: true, matrix: false, night: 0, geometry: 1 },
+    [MODE.MATRIX]: { exposure: 0.18, background: backgroundColor, environment: null, sky: false, shadow: false, facade: false, matrix: true, night: 0, geometry: 0 }
   };
 
   let current = MODE.DAY;
-  let from = { ...base, background: base.background ? base.background.clone() : null };
+  let from = {
+    ...base,
+    background: base.background ? base.background.clone() : null,
+    night: nightLights.getOpacity(),
+    geometry: geometryLines.getOpacity()
+  };
   let to = { ...PRESETS[MODE.DAY] };
   let transition = 1;
   let disposed = false;
@@ -348,7 +358,9 @@ export function createModeController({ scene, generator, renderer, matrix }) {
       environment: scene.environment,
       skyVisible: sky ? sky.visible : true,
       sunShadow: sun ? sun.castShadow : true,
-      facade: generator?._facadeGroup?.visible ?? true
+      facade: generator?._facadeGroup?.visible ?? true,
+      night: nightLights.getOpacity(),
+      geometry: geometryLines.getOpacity()
     };
   }
 
@@ -362,7 +374,11 @@ export function createModeController({ scene, generator, renderer, matrix }) {
     const half = t >= 0.5;
     scene.environment = half ? p.environment : from.environment;
     if (sky) sky.visible = half ? p.sky : from.skyVisible;
-    if (sun) sun.castShadow = half ? p.shadow : from.sunShadow;
+    if (sun && sun.castShadow !== (half ? p.shadow : from.sunShadow)) {
+      sun.castShadow = half ? p.shadow : from.sunShadow;
+      // autoUpdate=false：阴影开关变化后必须主动失效，否则沿用旧阴影贴图
+      if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
+    }
     if (generator && typeof generator.setFacadeVisible === 'function') {
       generator.setFacadeVisible(half ? p.facade : from.facade);
     }
@@ -374,12 +390,9 @@ export function createModeController({ scene, generator, renderer, matrix }) {
       matrix.setActive(half ? p.matrix : from.matrix);
       if (half && p.matrix) matrix.setDissolve(0);
     }
-    nightLights.setOpacity(current === MODE.NIGHT ? t : (fromNight ? 1 - t : 0));
-    geometryLines.setOpacity(current === MODE.GEOMETRY ? t : (fromGeometry ? 1 - t : 0));
+    nightLights.setOpacity(from.night + (p.night - from.night) * t);
+    geometryLines.setOpacity(from.geometry + (p.geometry - from.geometry) * t);
   }
-
-  let fromNight = false;
-  let fromGeometry = false;
 
   const api = {
     get mode() { return current; },
@@ -390,8 +403,6 @@ export function createModeController({ scene, generator, renderer, matrix }) {
       if (disposed || !PRESETS[next] || next === current) return false;
       from = snapshot();
       from.matrix = !!(matrix && matrix.active);
-      fromNight = current === MODE.NIGHT;
-      fromGeometry = current === MODE.GEOMETRY;
       current = next;
       to = PRESETS[next];
       transition = 0;
