@@ -33,11 +33,11 @@ test('Generator 哈希与基线条件文件一致', () => {
 });
 
 test('Stage 6A 未改动任何已验收视觉模块或 Stage 5 入口', () => {
-  // Stage 6B.1 授权 matrix-effect.js，Stage 6B.2 授权 dissolve-material.js；其余视觉模块仍锁定
+  // 6B.1/6B.2/6B.3 分别授权 matrix-effect / dissolve-material / particle-system + visibility-controller
   const locked = [
     'src/matrix-atlas.js',
-    'src/particle-system.js', 'src/particle-utils.js', 'src/mode-controller.js',
-    'src/app-shell.js', 'src/visibility-controller.js', 'src/main-stage5.js',
+    'src/particle-utils.js', 'src/mode-controller.js',
+    'src/app-shell.js', 'src/main-stage5.js',
     'index-stage5.html'
   ];
   for (const file of locked) {

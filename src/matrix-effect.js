@@ -28,7 +28,10 @@ const VERTEX_SHADER = /* glsl */ `
   varying vec3 vNormalW;
   varying vec3 vLocalPos;
   varying vec3 vLocalNormal;
+  varying vec3 vSurfacePos;
   varying vec2 vUv;
+
+  attribute vec3 aSurfacePos;
 
   void main() {
     vec3 transformed = position;
@@ -43,6 +46,12 @@ const VERTEX_SHADER = /* glsl */ `
     // Building Local：instanceMatrix 之后、modelMatrix 之前
     vLocalPos = transformed;
     vLocalNormal = normalize(transformedNormal);
+    // 原始表面坐标（0.25 m 外移前），只用于溶解阈值，避免显示偏移影响释放边界
+    #ifdef USE_INSTANCING
+      vSurfacePos = (instanceMatrix * vec4(aSurfacePos, 1.0)).xyz;
+    #else
+      vSurfacePos = aSurfacePos;
+    #endif
     vec4 world = modelMatrix * vec4(transformed, 1.0);
     vWorldPos = world.xyz;
     vNormalW = normalize(mat3(modelMatrix) * transformedNormal);
@@ -83,6 +92,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vNormalW;
   varying vec3 vLocalPos;
   varying vec3 vLocalNormal;
+  varying vec3 vSurfacePos;
   varying vec2 vUv;
 
   ${NOISE_GLSL}
@@ -104,7 +114,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     // 4C：字符随建筑同步溶解；坐标改用 Building Local，建筑平移/旋转后仍贴合
     float localY = vLocalPos.y - uBaseY;
     if (uDissolve > s4b_release_ex(
-      vLocalPos - vLocalNormal * 0.25,
+      vSurfacePos,
       uDissolveBaseY, uDissolveHeight, uDissolveNoiseScale,
       uDissolveHeightWeight, uDissolveNoiseWeight, uDissolveSeedOffset)) discard;
     // 水平面（退台平台、屋面、裙楼顶面）不绘制字符
@@ -170,6 +180,9 @@ function offsetGeometry(source, distance, buildingMatrix = null, meshMatrix = nu
   const pos = geometry.attributes.position;
   const nrm = geometry.attributes.normal;
   if (!pos || !nrm) return geometry;
+  // 外移前的原始坐标单独保留，Shader 只用它做溶解阈值
+  const surface = new Float32Array(pos.array);
+  geometry.setAttribute('aSurfacePos', new THREE.BufferAttribute(surface, 3));
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     let nx = nrm.getX(i), ny = nrm.getY(i), nz = nrm.getZ(i);
@@ -364,6 +377,21 @@ export function createMatrixEffect({ scene, generator, building = null, options 
     setDissolve(value) {
       if (disposed) return;
       uniforms.uDissolve.value = Math.max(0, Math.min(1, Number(value) || 0));
+    },
+
+    /** 6B.3：与建筑/粒子共享同一阈值配置（height/baseY/seed/noise/weights） */
+    setDissolveOptions(patch = {}) {
+      if (disposed || !patch) return;
+      const next = resolveDissolveOptions(patch, {
+        height: uniforms.uDissolveHeight.value,
+        baseY: uniforms.uDissolveBaseY.value
+      });
+      uniforms.uDissolveHeight.value = next.height;
+      uniforms.uDissolveBaseY.value = next.baseY;
+      uniforms.uDissolveNoiseScale.value = next.noiseScale;
+      uniforms.uDissolveHeightWeight.value = next.heightWeight;
+      uniforms.uDissolveNoiseWeight.value = next.noiseWeight;
+      uniforms.uDissolveSeedOffset.value = next.seedOffset;
     },
 
     /** 幂等释放；只释放模块自有的材质与图集，不碰建筑几何 */
