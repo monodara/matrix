@@ -1,16 +1,17 @@
 /**
  * src/particle-system.js
- * Stage 4A：粒子基础引擎
+ * Stage 4A / 6B.3：通用粒子系统。
  *
- * 从真实建筑几何采样目标位置/法线/类别，生成确定性稳定 ID（Uint32），
+ * 从真实建筑几何/幕墙采样得到 Building Local 的目标位置、法线、类别与稳定 ID，
  * 用单个 THREE.Points + ShaderMaterial 在 GPU 上完成扩散与返回，不逐帧上传位置。
- *
- * 4A 范围：不含建筑 Dissolve Shader、不修改 Matrix Shader、不做 4B/4C 模式融合。
+ * 粒子 Points 挂在 scene 下，但其 modelMatrix 每帧复制建筑 root 的 matrixWorld，
+ * 因此建筑移动时粒子跟随，且隐藏建筑 root 不会隐藏粒子。
  */
 
 import * as THREE from 'three';
 import { createRng } from './config.js';
-import { createDissolveController, releaseThreshold } from './dissolve-material.js';
+import { createDissolveController } from './dissolve-material.js';
+import { releaseThreshold } from './world/dissolve-options.js';
 import {
   CATEGORY,
   CATEGORY_COUNT,
@@ -18,6 +19,7 @@ import {
   STATE,
   ACTION,
   encodeStableId,
+  decodeStableId,
   allocateCounts,
   transitionFor,
   settleState
@@ -25,15 +27,10 @@ import {
 
 const CATEGORY_NAMES_FROZEN = Object.freeze(CATEGORY_NAMES.slice());
 
-const DEFAULT_QUALITY = Object.freeze({
-  low: 20000,
-  mid: 60000,
-  high: 150000
-});
-
-const WEIGHTS = [50, 8, 7, 20, 7, 5, 3, 1, 1];
-const MIN_QUOTAS = [0, 200, 200, 0, 0, 100, 100, 100, 100];
-const MAX_RATIOS = [0.60, 0.12, 0.12, 0.30, 0.12, 0.12, 0.10, 0.06, 0.06];
+const DEFAULT_QUALITY = Object.freeze({ low: 20000, mid: 60000, high: 150000 });
+const DEFAULT_WEIGHTS = Object.freeze([50, 8, 7, 20, 7, 5, 3, 1, 1]);
+const DEFAULT_MIN_QUOTAS = Object.freeze([0, 200, 200, 0, 0, 100, 100, 100, 100]);
+const DEFAULT_MAX_RATIOS = Object.freeze([0.60, 0.12, 0.12, 0.30, 0.12, 0.12, 0.10, 0.06, 0.06]);
 
 const VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
@@ -58,37 +55,30 @@ const VERTEX_SHADER = /* glsl */ `
   varying float vLocal;
 
   void main() {
-    // 4B：建筑片元与粒子共用 aRelease 阈值，保证局部消失与粒子释放严格同步
     float local = clamp((uProgress - aRelease) / max(0.001, 1.0 - aRelease), 0.0, 1.0);
     float ease = local * local * (3.0 - 2.0 * local);
     float activity = smoothstep(0.0, 0.15, local);
 
-    // aDelay 只驱动漂浮相位，不影响扩散进度，保证所有粒子同步
     float phase = aDelay * 6.28318530718 + aSpin * 1.7;
-    // 只保留水平漂移；垂直方向交给持续上升，避免上下振荡造成“落下”错觉
     vec3 drift = vec3(
       sin(uTime * 0.71 + position.y * 0.031 + phase),
       0.0,
       sin(uTime * 0.61 + position.z * 0.041 + phase)
     ) * uDrift * activity;
 
-    // 持续上升，不设上限；径向扩散渐进展开，避免瞬间形成圆环
     float rise = uFloatTime * uFloatSpeed * activity;
     float spreadProgress = clamp(uFloatTime / 5.0, 0.0, 1.0);
     vec3 radial = normalize(vec3(position.x, 0.0, position.z) + vec3(0.0001, 0.0, 0.0001));
-    // 只向上半空间扩散：避免一半粒子向下散开造成“下落”错觉
     vec3 scatterDir = vec3(aScatter.x, abs(aScatter.y), aScatter.z);
     vec3 pos = position + scatterDir * uSpread * ease + radial * uRadialSpread * spreadProgress * activity + drift + vec3(0.0, rise, 0.0);
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mv;
 
-    // 释放后逐渐变细，避免大量粒子叠加成实心色块
     float size = uPointSize * uPixelRatio * (800.0 / max(1.0, -mv.z)) * mix(1.0, 0.5, local);
     gl_PointSize = clamp(size, 1.0, 64.0);
 
     vLocal = local;
     vCategory = aCategory;
-    // 飘得越远越淡，最终完全消失（不再停留在空中）
     float fade = 1.0 - clamp(rise / uFloatMax, 0.0, 1.0);
     vAlpha = mix(0.45, 1.0, ease) * mix(1.0, 0.65, local) * fade;
   }
@@ -106,26 +96,24 @@ const FRAGMENT_SHADER = /* glsl */ `
   varying float vLocal;
 
   vec3 palette(float k) {
-    if (k < 0.5) return vec3(0.36, 0.78, 1.00); // tower
-    if (k < 1.5) return vec3(1.00, 0.82, 0.36); // spire
-    if (k < 2.5) return vec3(0.60, 1.00, 0.55); // podium
-    if (k < 3.5) return vec3(0.35, 1.00, 0.80); // glass
-    if (k < 4.5) return vec3(0.95, 0.55, 1.00); // podiumGlass
-    if (k < 5.5) return vec3(1.00, 0.55, 0.35); // louvre
-    if (k < 6.5) return vec3(0.55, 0.65, 1.00); // fin
-    if (k < 7.5) return vec3(1.00, 0.90, 0.40); // trim
-    return vec3(1.00, 0.40, 0.55);              // entrance
+    if (k < 0.5) return vec3(0.36, 0.78, 1.00);
+    if (k < 1.5) return vec3(1.00, 0.82, 0.36);
+    if (k < 2.5) return vec3(0.60, 1.00, 0.55);
+    if (k < 3.5) return vec3(0.35, 1.00, 0.80);
+    if (k < 4.5) return vec3(0.95, 0.55, 1.00);
+    if (k < 5.5) return vec3(1.00, 0.55, 0.35);
+    if (k < 6.5) return vec3(0.55, 0.65, 1.00);
+    if (k < 7.5) return vec3(1.00, 0.90, 0.40);
+    return vec3(1.00, 0.40, 0.55);
   }
 
   void main() {
-    // 4C：Matrix 模式下幕墙整体隐藏，对应类别粒子也不应无故变可见
     if (uHideFacade > 0.5 && vCategory >= 3.0 && vCategory <= 6.0) discard;
-    if (vLocal <= 0.0) discard; // 建筑尚未溶解的区域不显示粒子
+    if (vLocal <= 0.0) discard;
     vec2 uv = gl_PointCoord - 0.5;
     float d = length(uv);
     if (d > 0.5) discard;
     if (uCategoryFilter >= 0.0 && abs(vCategory - uCategoryFilter) > 0.5) discard;
-
     float soft = smoothstep(0.5, 0.12, d);
     vec3 c = uColorByCategory > 0.5 ? palette(vCategory) : uColor;
     gl_FragColor = vec4(c, soft * vAlpha * uOpacity);
@@ -133,8 +121,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-/** 读取几何三角形并做面积加权采样；matrixWorld 可为 null（视为单位阵） */
-function sampleGeometry(geometry, matrixWorld, count, seed, category, sink) {
+/** 面积加权采样；relative 把几何变换到 Building Local（null 表示直接用 matrixWorld/单位阵） */
+function sampleGeometry(geometry, relative, count, seed, category, sink) {
   if (!geometry || !count) return 0;
   const pos = geometry.attributes.position;
   if (!pos) return 0;
@@ -143,8 +131,7 @@ function sampleGeometry(geometry, matrixWorld, count, seed, category, sink) {
   if (triCount <= 0) return 0;
 
   const normalMatrix = new THREE.Matrix3();
-  if (matrixWorld) normalMatrix.getNormalMatrix(matrixWorld);
-  else normalMatrix.identity();
+  if (relative) normalMatrix.getNormalMatrix(relative); else normalMatrix.identity();
 
   const cum = new Float64Array(triCount);
   const a = new THREE.Vector3();
@@ -165,19 +152,17 @@ function sampleGeometry(geometry, matrixWorld, count, seed, category, sink) {
     total += e2.length() * 0.5;
     cum[t] = total;
   }
-  if (total <= 0) return 0;
+  if (!Number.isFinite(total) || total <= 0) return 0;
 
   const rng = createRng((seed ^ (category * 0x9e3779b9)) >>> 0);
   let written = 0;
   const point = new THREE.Vector3();
   for (let k = 0; k < count && sink.cursor < sink.capacity; k++) {
     const target = rng() * total;
-    let lo = 0;
-    let hi = triCount - 1;
+    let lo = 0, hi = triCount - 1;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (cum[mid] < target) lo = mid + 1;
-      else hi = mid;
+      if (cum[mid] < target) lo = mid + 1; else hi = mid;
     }
     const i0 = idx ? idx.getX(lo * 3) : lo * 3;
     const i1 = idx ? idx.getX(lo * 3 + 1) : lo * 3 + 1;
@@ -185,19 +170,13 @@ function sampleGeometry(geometry, matrixWorld, count, seed, category, sink) {
     a.fromBufferAttribute(pos, i0);
     b.fromBufferAttribute(pos, i1);
     c.fromBufferAttribute(pos, i2);
-    // 面法线必须基于原始三角形顶点，不能用插值后的点
     e1.subVectors(b, a);
     e2.subVectors(c, a).cross(e1).normalize();
-    let u = rng();
-    let v = rng();
+    let u = rng(), v = rng();
     if (u + v > 1) { u = 1 - u; v = 1 - v; }
     const w = 1 - u - v;
-    point.set(
-      a.x * w + b.x * u + c.x * v,
-      a.y * w + b.y * u + c.y * v,
-      a.z * w + b.z * u + c.z * v
-    );
-    if (matrixWorld) point.applyMatrix4(matrixWorld);
+    point.set(a.x * w + b.x * u + c.x * v, a.y * w + b.y * u + c.y * v, a.z * w + b.z * u + c.z * v);
+    if (relative) point.applyMatrix4(relative);
     e2.applyMatrix3(normalMatrix).normalize();
     const o = sink.cursor * 3;
     sink.position[o] = point.x;
@@ -214,62 +193,50 @@ function sampleGeometry(geometry, matrixWorld, count, seed, category, sink) {
   return written;
 }
 
-/** InstancedMesh 采样：与 sampleFacade 同构，但支持非均匀缩放的法线变换 */
-function sampleInstanced(mesh, count, seed, category, sink) {
+/** InstancedMesh 采样：relative * instanceMatrix，支持非均匀缩放的法线逆转置 */
+function sampleInstanced(mesh, relative, count, seed, category, sink) {
   if (!mesh || !mesh.isInstancedMesh || !count) return 0;
   const matrix = mesh.instanceMatrix.array;
-  const localNormalMatrix = new THREE.Matrix3();
-  const instMat = new THREE.Matrix4();
-  const X = new THREE.Vector3();
-  const Y = new THREE.Vector3();
-  const Z = new THREE.Vector3();
-  const O = new THREE.Vector3();
-  const tmp = new THREE.Vector3();
-  const nrm = new THREE.Vector3();
-
   const cum = new Float64Array(mesh.count);
+  const tmp = new THREE.Vector3();
+  const X = new THREE.Vector3(), Y = new THREE.Vector3();
   let total = 0;
   for (let i = 0; i < mesh.count; i++) {
-    const o = i * 16;
-    X.set(matrix[o], matrix[o + 1], matrix[o + 2]);
-    Y.set(matrix[o + 4], matrix[o + 5], matrix[o + 6]);
+    X.set(matrix[i * 16], matrix[i * 16 + 1], matrix[i * 16 + 2]);
+    Y.set(matrix[i * 16 + 4], matrix[i * 16 + 5], matrix[i * 16 + 6]);
     tmp.crossVectors(X, Y);
     total += tmp.length();
     cum[i] = total;
   }
-  if (total <= 0) return 0;
+  if (!Number.isFinite(total) || total <= 0) return 0;
 
   const rng = createRng((seed ^ (category * 0x85ebca6b)) >>> 0);
+  const instMat = new THREE.Matrix4();
+  const full = new THREE.Matrix4();
+  const normalMat = new THREE.Matrix3();
+  const O = new THREE.Vector3(), Z = new THREE.Vector3(), nrm = new THREE.Vector3();
   let written = 0;
   for (let k = 0; k < count && sink.cursor < sink.capacity; k++) {
     const target = rng() * total;
-    let lo = 0;
-    let hi = mesh.count - 1;
+    let lo = 0, hi = mesh.count - 1;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (cum[mid] < target) lo = mid + 1;
-      else hi = mid;
+      if (cum[mid] < target) lo = mid + 1; else hi = mid;
     }
-    const o = lo * 16;
-    X.set(matrix[o], matrix[o + 1], matrix[o + 2]);
-    Y.set(matrix[o + 4], matrix[o + 5], matrix[o + 6]);
-    Z.set(matrix[o + 8], matrix[o + 9], matrix[o + 10]);
-    O.set(matrix[o + 12], matrix[o + 13], matrix[o + 14]);
-    const u = rng() - 0.5;
-    const v = rng();
+    instMat.fromArray(matrix, lo * 16);
+    full.copy(relative || new THREE.Matrix4()).multiply(instMat);
+    const m = full.elements;
+    X.set(m[0], m[1], m[2]);
+    Y.set(m[4], m[5], m[6]);
+    Z.set(m[8], m[9], m[10]);
+    O.set(m[12], m[13], m[14]);
+    const u = rng() - 0.5, v = rng();
     O.addScaledVector(X, u).addScaledVector(Y, v).addScaledVector(Z, 0.05);
-    // generator.group 无变换，instanceMatrix 已是世界变换；法线用逆转置处理非均匀缩放
-    instMat.fromArray(matrix, o);
-    localNormalMatrix.getNormalMatrix(instMat);
-    nrm.set(Z.x, Z.y, Z.z).normalize().applyMatrix3(localNormalMatrix).normalize();
-
+    normalMat.getNormalMatrix(full);
+    nrm.set(Z.x, Z.y, Z.z).normalize().applyMatrix3(normalMat).normalize();
     const po = sink.cursor * 3;
-    sink.position[po] = O.x;
-    sink.position[po + 1] = O.y;
-    sink.position[po + 2] = O.z;
-    sink.normal[po] = nrm.x;
-    sink.normal[po + 1] = nrm.y;
-    sink.normal[po + 2] = nrm.z;
+    sink.position[po] = O.x; sink.position[po + 1] = O.y; sink.position[po + 2] = O.z;
+    sink.normal[po] = nrm.x; sink.normal[po + 1] = nrm.y; sink.normal[po + 2] = nrm.z;
     sink.id[sink.cursor] = encodeStableId(category, sink.categoryIndex[category]++);
     sink.category[sink.cursor] = category;
     sink.cursor++;
@@ -279,26 +246,47 @@ function sampleInstanced(mesh, count, seed, category, sink) {
 }
 
 /**
- * 创建 Stage 4A 粒子系统。
- * @param {object} ctx {scene, generator, renderer, options}
+ * @param {object} ctx {scene, generator, building?, renderer, matrix?, visibility?, options?}
  */
-export function createParticleSystem({ scene, generator, renderer, matrix = null, visibility = null, options = {} }) {
+export function createParticleSystem({ scene, generator, building = null, renderer, matrix = null, visibility = null, options = {} }) {
+  const root = building?.root || generator?.group || null;
   const qualityName = options.quality || 'mid';
-  const total = Math.max(1000, Math.floor(options.particleCount || DEFAULT_QUALITY[qualityName] || DEFAULT_QUALITY.mid));
+  const total = Math.max(0, Math.floor(options.particleCount || DEFAULT_QUALITY[qualityName] || DEFAULT_QUALITY.mid));
   const seed = Number.isFinite(options.seed) ? options.seed : 20100104;
-  const totalHeight = Number(generator?.data?.totalHeight || 828);
-  const counts = allocateCounts(total, WEIGHTS, MIN_QUOTAS, MAX_RATIOS);
+  const height = Number(building?.height ?? building?.totalHeight ?? generator?.data?.totalHeight ?? 828);
+  const baseY = Number(building?.baseY ?? 0);
+  const instanceId = options.instanceId || building?.instanceId || generator?.data?.id || 'legacy';
+  const bounds = building?.bounds || {
+    min: [-80, baseY, -80],
+    max: [80, baseY + height, 80]
+  };
+
+  const available = {
+    surfaces: !!building?.surfaces || typeof generator?.getSurfaceGeometries === 'function',
+    facade: typeof generator?.sampleFacade === 'function',
+    fins: !!generator?.getFacadeMeshes?.().fins,
+    trim: !!generator?.getFacadeMeshes?.().trim,
+    entrances: !!generator?.group?.getObjectByName?.('entrances')
+  };
+  const weights = DEFAULT_WEIGHTS.slice();
+  const mins = DEFAULT_MIN_QUOTAS.slice();
+  const caps = DEFAULT_MAX_RATIOS.slice();
+  if (!available.facade) { weights[3] = 0; weights[4] = 0; weights[5] = 0; mins[3] = mins[4] = mins[5] = 0; caps[3] = caps[4] = caps[5] = 0; }
+  if (!available.fins) { weights[6] = 0; mins[6] = 0; caps[6] = 0; }
+  if (!available.trim) { weights[7] = 0; mins[7] = 0; caps[7] = 0; }
+  if (!available.entrances) { weights[8] = 0; mins[8] = 0; caps[8] = 0; }
+  const counts = options.categories?.weights
+    ? allocateCounts(total, options.categories.weights, options.categories.minQuotas || mins, options.categories.maxRatios || caps)
+    : allocateCounts(total, weights, mins, caps);
 
   let maxPointSize = 64;
-  if (renderer && renderer.getContext) {
-    const gl = renderer.getContext();
-    const range = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE);
+  if (renderer?.getContext) {
+    const range = renderer.getContext().getParameter(renderer.getContext().ALIASED_POINT_SIZE_RANGE);
     if (range && range[1]) maxPointSize = Math.min(64, Math.max(8, range[1]));
   }
 
   const sink = {
-    cursor: 0,
-    capacity: total,
+    cursor: 0, capacity: total,
     categoryIndex: new Int32Array(CATEGORY_COUNT),
     position: new Float32Array(total * 3),
     normal: new Float32Array(total * 3),
@@ -309,9 +297,10 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
     spin: new Float32Array(total),
     release: new Float32Array(total)
   };
+  const bytesPerParticle = 3 * 4 * 3 + 4 * 4 + 4; // position/normal/scatter + delay/spin/category/release + id
 
   const categoryCounts = new Array(CATEGORY_COUNT).fill(0);
-  let countsSnapshot = null; // getStats() 的缓存，避免每次 HUD 刷新都复制数组
+  let countsSnapshot = null;
   let sampleMs = 0;
   let state = STATE.INTACT;
   let target = 0;
@@ -319,6 +308,22 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
   let disposed = false;
   let ready = false;
   let preparing = false;
+  let debugForceParticles = false;
+
+  const dissolve = createDissolveController({
+    scene, generator, building, renderer,
+    options: { height, baseY, seed }
+  });
+  const threshold = dissolve.getThresholdDescriptor();
+  const matrixEffect = matrix;
+  if (matrixEffect && typeof matrixEffect.setDissolveOptions === 'function') {
+    matrixEffect.setDissolveOptions({
+      height, baseY, seed,
+      noiseScale: threshold.noiseScale,
+      heightWeight: threshold.heightWeight,
+      noiseWeight: threshold.noiseWeight
+    });
+  }
 
   const uniforms = {
     uTime: { value: 0 },
@@ -338,14 +343,23 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
     uHideFacade: { value: 0 }
   };
 
-  let material = null;
-  let geometry = null;
-  let points = null;
-  const dissolve = createDissolveController({ scene, generator, renderer });
-  const matrixEffect = matrix;
+  let material = null, geometry = null, points = null;
+
+  function relativeFor(obj) {
+    if (!building || !root || !obj) return null;
+    root.updateWorldMatrix?.(true, false);
+    obj.updateWorldMatrix?.(true, false);
+    return new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(obj.matrixWorld);
+  }
+
+  /** 表面条目可提供 matrixWorld（THREE.Matrix4 或列主序数组）；缺省用建筑 root 的世界矩阵 */
+  function matrixForSurface(surface) {
+    const raw = surface?.matrixWorld?.elements || surface?.matrixWorld;
+    return raw ? new THREE.Matrix4().fromArray(raw) : (root?.matrixWorld || null);
+  }
 
   function fillScatter() {
-    for (let i = 0; i < total; i++) {
+    for (let i = 0; i < sink.cursor; i++) {
       const idx = sink.id[i] & 0x00ffffff;
       const theta = (idx / 0x00ffffff) * Math.PI * 2;
       const z = (((idx >>> 4) & 0xffff) / 0xffff) * 2 - 1;
@@ -354,47 +368,61 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
       sink.scatter[o] = Math.cos(theta) * r;
       sink.scatter[o + 1] = z;
       sink.scatter[o + 2] = Math.sin(theta) * r;
-      // delay / spin 只影响漂浮相位；扩散进度始终同步
       sink.delay[i] = (idx & 0xffff) / 0xffff;
       sink.spin[i] = ((idx >>> 8) & 0xffff) / 0xffff;
-      // 4B：与建筑 Dissolve Shader 共用同一阈值函数（世界坐标 + 3D 噪声）
-      sink.release[i] = releaseThreshold(
-        [sink.position[i * 3], sink.position[i * 3 + 1], sink.position[i * 3 + 2]],
-        totalHeight
-      );
+      sink.release[i] = releaseThreshold([sink.position[o], sink.position[o + 1], sink.position[o + 2]], threshold);
     }
   }
 
   function buildGpuObjects() {
     geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(sink.position, 3));
-    geometry.setAttribute('normal', new THREE.BufferAttribute(sink.normal, 3));
-    geometry.setAttribute('aScatter', new THREE.BufferAttribute(sink.scatter, 3));
-    geometry.setAttribute('aDelay', new THREE.BufferAttribute(sink.delay, 1));
-    geometry.setAttribute('aSpin', new THREE.BufferAttribute(sink.spin, 1));
-    geometry.setAttribute('aCategory', new THREE.BufferAttribute(sink.category, 1));
-    geometry.setAttribute('aRelease', new THREE.BufferAttribute(sink.release, 1));
-    geometry.setAttribute('aStableId', new THREE.BufferAttribute(sink.id, 1));
-    geometry.setDrawRange(0, total);
-    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 414, 0), 1600);
+    geometry.setAttribute('position', new THREE.BufferAttribute(sink.position.slice(0, sink.cursor * 3), 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(sink.normal.slice(0, sink.cursor * 3), 3));
+    geometry.setAttribute('aScatter', new THREE.BufferAttribute(sink.scatter.slice(0, sink.cursor * 3), 3));
+    geometry.setAttribute('aDelay', new THREE.BufferAttribute(sink.delay.slice(0, sink.cursor), 1));
+    geometry.setAttribute('aSpin', new THREE.BufferAttribute(sink.spin.slice(0, sink.cursor), 1));
+    geometry.setAttribute('aCategory', new THREE.BufferAttribute(sink.category.slice(0, sink.cursor), 1));
+    geometry.setAttribute('aRelease', new THREE.BufferAttribute(sink.release.slice(0, sink.cursor), 1));
+    geometry.setAttribute('aStableId', new THREE.BufferAttribute(sink.id.slice(0, sink.cursor), 1));
+    geometry.setDrawRange(0, 0);
+    const c = [
+      (bounds.min[0] + bounds.max[0]) / 2,
+      (bounds.min[1] + bounds.max[1]) / 2,
+      (bounds.min[2] + bounds.max[2]) / 2
+    ];
+    const ext = Math.hypot(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], bounds.max[2] - bounds.min[2]) / 2;
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(...c), ext + uniforms.uSpread.value + uniforms.uFloatMax.value);
 
     material = new THREE.ShaderMaterial({
-      uniforms,
-      vertexShader: VERTEX_SHADER,
-      fragmentShader: FRAGMENT_SHADER,
-      transparent: true,
-      depthTest: true,
-      depthWrite: false,
-      blending: THREE.NormalBlending,
-      name: 'stage4a-particles'
+      uniforms, vertexShader: VERTEX_SHADER, fragmentShader: FRAGMENT_SHADER,
+      transparent: true, depthTest: true, depthWrite: false,
+      blending: THREE.NormalBlending, name: 'stage4a-particles'
     });
-
     points = new THREE.Points(geometry, material);
     points.name = 'stage4a-particles';
-    points.frustumCulled = false;
+    points.frustumCulled = false; // GPU 位移会超出静态包围球
     points.visible = false;
+    points.matrixAutoUpdate = false;
     scene.add(points);
     ready = true;
+  }
+
+  function syncRootMatrix() {
+    if (!points) return;
+    if (root) points.matrix.copy(root.matrixWorld);
+    else points.matrix.identity();
+    points.matrixWorldNeedsUpdate = true;
+  }
+
+  function settleVisuals() {
+    if (!ready || !points || !geometry) return;
+    syncRootMatrix();
+    const show = progress > 1e-6 || debugForceParticles;
+    points.visible = show;
+    geometry.setDrawRange(0, show ? sink.cursor : 0);
+    const buildingVisible = progress < 1 - 1e-6;
+    if (visibility) visibility.setShowVisible(buildingVisible);
+    else if (generator?.group) generator.group.visible = buildingVisible;
   }
 
   function applyTransition(action) {
@@ -404,7 +432,6 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
     state = t.state;
     target = t.target;
     if (t.state === STATE.DISINTEGRATING) dissolve.beginShadowless();
-    if (points) points.visible = true;
     return true;
   }
 
@@ -414,38 +441,45 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
     get state() { return state; },
     get progress() { return progress; },
     get total() { return total; },
+    get instanceId() { return instanceId; },
 
-    /** 启动延迟分片采样（首帧后由主程序调用） */
     prepare() {
       if (disposed || ready || preparing) return;
       preparing = true;
       countsSnapshot = null;
-      const started = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-      const surfaces = generator?.getSurfaceGeometries?.() || [];
-      const meshes = generator?.getFacadeMeshes?.() || {};
+      const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      let surfaces = [], meshes = {};
+      try {
+        surfaces = building?.surfaces || generator?.getSurfaceGeometries?.() || [];
+        meshes = generator?.getFacadeMeshes?.() || {};
+      } catch (err) {
+        console.error('[Stage4A] 采样源读取失败：', err);
+        preparing = false;
+        settleVisuals();
+        return;
+      }
       const t0 = Math.round(started);
 
-      // 每步之间让出事件循环，避免阻塞首帧
       const steps = [];
       steps.push(() => {
         const wanted = [counts[CATEGORY.TOWER], counts[CATEGORY.SPIRE], counts[CATEGORY.PODIUM]];
         surfaces.forEach((s, i) => {
-          const n = sampleGeometry(s.geometry, s.matrixWorld || generator.group.matrixWorld, wanted[i], seed, i, sink);
-          categoryCounts[i] += n;
+          if (!s?.geometry || wanted[i] <= 0) return;
+          const rel = relativeFor({ matrixWorld: matrixForSurface(s) });
+          categoryCounts[i] += sampleGeometry(s.geometry, rel, wanted[i], seed, i, sink);
         });
       });
       steps.push(() => {
         if (!generator.sampleFacade) return;
-        // 按样式分别采样，保证每一类都有配额，并覆盖 CROWN_LOUVRE=3
         const groups = [
-          { cat: CATEGORY.GLASS, styles: [0], n: counts[CATEGORY.GLASS], seed: seed },
-          { cat: CATEGORY.PODIUM_GLASS, styles: [1], n: counts[CATEGORY.PODIUM_GLASS], seed: seed + 101 },
-          { cat: CATEGORY.LOUVRE, styles: [2, 3], n: counts[CATEGORY.LOUVRE], seed: seed + 202 }
+          { cat: CATEGORY.GLASS, styles: [0], n: counts[CATEGORY.GLASS], s: seed },
+          { cat: CATEGORY.PODIUM_GLASS, styles: [1], n: counts[CATEGORY.PODIUM_GLASS], s: seed + 101 },
+          { cat: CATEGORY.LOUVRE, styles: [2, 3], n: counts[CATEGORY.LOUVRE], s: seed + 202 }
         ];
         for (const g of groups) {
           if (g.n <= 0) continue;
-          const facade = generator.sampleFacade(g.n, { styles: g.styles, seed: g.seed });
-          if (!facade) continue;
+          const facade = generator.sampleFacade(g.n, { styles: g.styles, seed: g.s });
+          if (!facade || !facade.count) continue;
           for (let k = 0; k < facade.count && sink.cursor < total; k++) {
             const o = sink.cursor * 3;
             sink.position[o] = facade.positions[k * 3];
@@ -462,14 +496,12 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
         }
       });
       steps.push(() => {
-        const n = counts[CATEGORY.FIN];
-        const got = sampleInstanced(meshes.fins, n, seed, CATEGORY.FIN, sink);
-        categoryCounts[CATEGORY.FIN] += got;
+        if (!available.fins) return;
+        categoryCounts[CATEGORY.FIN] += sampleInstanced(meshes.fins, relativeFor(meshes.fins), counts[CATEGORY.FIN], seed, CATEGORY.FIN, sink);
       });
       steps.push(() => {
-        const n = counts[CATEGORY.TRIM];
-        const got = sampleGeometry(meshes.trim?.geometry, meshes.trim?.matrixWorld, n, seed, CATEGORY.TRIM, sink);
-        categoryCounts[CATEGORY.TRIM] += got;
+        if (!available.trim) return;
+        categoryCounts[CATEGORY.TRIM] += sampleGeometry(meshes.trim.geometry, relativeFor(meshes.trim), counts[CATEGORY.TRIM], seed, CATEGORY.TRIM, sink);
       });
       steps.push(() => {
         const group = generator.group?.getObjectByName?.('entrances');
@@ -482,20 +514,24 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
         for (let i = 0; i < n && sink.cursor < total; i++) {
           const mesh = children[i % children.length];
           const before = sink.cursor;
-          sampleGeometry(mesh.geometry, mesh.matrixWorld, 1, seed + i * 7919, CATEGORY.ENTRANCE, sink);
+          sampleGeometry(mesh.geometry, relativeFor(mesh), 1, seed + i * 7919, CATEGORY.ENTRANCE, sink);
           categoryCounts[CATEGORY.ENTRANCE] += sink.cursor - before;
         }
       });
       steps.push(() => {
-        // 未填满的部分用 tower 表面补齐，保证 drawRange 全部有效
+        // 未填满时用第一个表面补齐；无可用几何则保持真实采样数量
         while (sink.cursor < total) {
+          const s = surfaces[0];
+          if (!s?.geometry) break;
+          const rel = relativeFor({ matrixWorld: matrixForSurface(s) });
           const before = sink.cursor;
-          const got = sampleGeometry(surfaces[0]?.geometry, generator.group.matrixWorld, 1, seed + sink.cursor * 104729, CATEGORY.TOWER, sink);
+          sampleGeometry(s.geometry, rel, 1, seed + sink.cursor * 104729, CATEGORY.TOWER, sink);
           categoryCounts[CATEGORY.TOWER] += sink.cursor - before;
-          if (!got) break;
+          if (sink.cursor === before) break;
         }
         fillScatter();
         buildGpuObjects();
+        settleVisuals();
         sampleMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
         countsSnapshot = null;
         preparing = false;
@@ -504,11 +540,10 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
       let i = 0;
       const runNext = () => {
         if (disposed || i >= steps.length) return;
-        try {
-          steps[i++]();
-        } catch (err) {
+        try { steps[i++](); } catch (err) {
           console.error('[Stage4A] 采样失败：', err);
           preparing = false;
+          settleVisuals();
           return;
         }
         if (disposed) return;
@@ -521,24 +556,20 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
       if (disposed) return;
       const d = Math.min(Math.max(dt || 0, 0), 0.05);
       uniforms.uTime.value += d;
-      // 漂浮时间只在演出期间累加，重组后归零，保证回到目标无残留
       if (progress > 0) uniforms.uFloatTime.value = Math.min(uniforms.uFloatTime.value + d, 20);
       else uniforms.uFloatTime.value = 0;
       if (!ready) return;
       if (Math.abs(progress - target) > 1e-5) {
-        const speed = 1 / 2.2; // 完整演出约 2.2 秒
-        const step = Math.min(Math.abs(target - progress), speed * d);
+        const step = Math.min(Math.abs(target - progress), d / 2.2);
         progress += Math.sign(target - progress) * step;
         uniforms.uProgress.value = progress;
-        // 建筑溶解与粒子释放使用同一 progress 和同一 aRelease 阈值
         dissolve.setDissolve(progress);
-        // 4C：Matrix 激活时字符随同一进度消失；幕墙类别粒子保持隐藏
         uniforms.uHideFacade.value = matrixEffect && matrixEffect.active ? 1 : 0;
         if (matrixEffect && matrixEffect.active) matrixEffect.setDissolve(progress);
       }
-      // 进度到达端点后无条件结算状态（否则最后一帧 state 会停留在过渡态）
       state = settleState(state, progress);
       if (state === STATE.INTACT && dissolve.applied) dissolve.reset();
+      settleVisuals();
     },
 
     disintegrate() { return applyTransition(ACTION.DISINTEGRATE); },
@@ -546,7 +577,6 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
     toggle() { return applyTransition(ACTION.TOGGLE); },
     cancel() { return applyTransition(ACTION.CANCEL); },
 
-    /** 调试：直接设置进度 [0,1] */
     setProgress(value) {
       if (disposed || !ready) return;
       progress = Math.max(0, Math.min(1, Number(value) || 0));
@@ -554,57 +584,44 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
       uniforms.uProgress.value = progress;
       uniforms.uHideFacade.value = matrixEffect && matrixEffect.active ? 1 : 0;
       if (matrixEffect && matrixEffect.active) matrixEffect.setDissolve(progress);
-      if (progress > 0) {
-        dissolve.beginShadowless();
-        dissolve.setDissolve(progress);
-      } else {
-        dissolve.reset();
-        uniforms.uFloatTime.value = 0;
-      }
-      // 中间进度必须落在过渡态，否则 settleState() 永远无法纠正，留下“半溶解但 INTACT”的不可表示状态
-      state = progress >= 1 - 1e-6 ? STATE.PARTICLES
-        : progress <= 1e-6 ? STATE.INTACT
-        : STATE.DISINTEGRATING;
-      points.visible = true;
+      if (progress > 0) { dissolve.beginShadowless(); dissolve.setDissolve(progress); }
+      else { dissolve.reset(); uniforms.uFloatTime.value = 0; }
+      state = progress >= 1 - 1e-6 ? STATE.PARTICLES : progress <= 1e-6 ? STATE.INTACT : STATE.DISINTEGRATING;
+      settleVisuals();
     },
 
     getProgress() { return progress; },
+    getGlobalId(index) {
+      const id = sink.id[index];
+      if (id === undefined) return null;
+      const { category, index: localIndex } = decodeStableId(id);
+      return `${instanceId}:${category}:${localIndex}`;
+    },
 
-    /** 4B：缓冲区粒子数固定，档位通过视觉参数调节（粒子数在 4A 初始化时确定） */
     setQuality(level) {
       if (disposed) return;
-      const presets = {
-        low: { pointSize: 3.5, drift: 8, spread: 180 },
-        mid: { pointSize: 5, drift: 18, spread: 300 },
-        high: { pointSize: 7, drift: 26, spread: 420 }
-      };
+      const presets = { low: { pointSize: 3.5, drift: 8, spread: 180 }, mid: { pointSize: 5, drift: 18, spread: 300 }, high: { pointSize: 7, drift: 26, spread: 420 } };
       const p = presets[level];
       if (!p) return;
       uniforms.uPointSize.value = Math.min(maxPointSize, p.pointSize);
       uniforms.uDrift.value = p.drift;
       uniforms.uSpread.value = p.spread;
+      settleVisuals();
     },
 
-    /** 调试视图：'building' | 'particles' | 'both' | 'scattered' */
     setDebugView(mode) {
       if (disposed || !ready) return;
       const showBuilding = mode === 'building' || mode === 'both';
-      const showParticles = mode !== 'building';
-      // 可见性由共享控制器统一写入，避免与模式切换互相覆盖
+      debugForceParticles = mode !== 'building';
       if (visibility) visibility.setDebugVisible(showBuilding);
-      else if (generator.group) generator.group.visible = showBuilding;
-      points.visible = showParticles;
+      else if (generator.group) generator.group.visible = showBuilding && progress < 1 - 1e-6;
       if (mode === 'scattered') this.setProgress(1);
       if (mode === 'particles' || mode === 'both') this.setProgress(0);
+      settleVisuals();
     },
 
-    setColorByCategory(enabled) {
-      uniforms.uColorByCategory.value = enabled ? 1 : 0;
-    },
-
-    setCategoryFilter(category) {
-      uniforms.uCategoryFilter.value = category == null ? -1 : Math.max(0, Math.min(CATEGORY_COUNT - 1, category));
-    },
+    setColorByCategory(enabled) { uniforms.uColorByCategory.value = enabled ? 1 : 0; },
+    setCategoryFilter(category) { uniforms.uCategoryFilter.value = category == null ? -1 : Math.max(0, Math.min(CATEGORY_COUNT - 1, category)); },
 
     setOptions(patch = {}) {
       if (disposed || !patch) return;
@@ -620,19 +637,20 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
 
     getStats() {
       return {
-        total,
-        prepared: sink.cursor,
+        total, prepared: sink.cursor,
         categoryCounts: countsSnapshot || (countsSnapshot = categoryCounts.slice()),
         categoryNames: CATEGORY_NAMES_FROZEN,
         sampleMs: Math.round(sampleMs),
-        state,
-        progress: +progress.toFixed(3),
-        ready,
+        state, progress: +progress.toFixed(3), ready,
+        instanceId, seed, height, baseY, bytesPerParticle,
+        cpuBytes: bytesPerParticle * sink.cursor,
+        gpuBytes: bytesPerParticle * sink.cursor,
+        submittedPoints: points && geometry ? geometry.drawRange.count : 0,
         maxPointSize
       };
     },
 
-    /** 幂等释放：只释放自有资源，不碰建筑 */
+    /** 幂等释放；只释放自有资源，不碰建筑 */
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -640,11 +658,10 @@ export function createParticleSystem({ scene, generator, renderer, matrix = null
       if (geometry) geometry.dispose();
       if (material) material.dispose();
       dissolve.dispose();
-      points = null;
-      geometry = null;
-      material = null;
-      ready = false;
-      preparing = false;
+      if (visibility) visibility.setShowVisible(true);
+      else if (generator?.group) generator.group.visible = true;
+      points = null; geometry = null; material = null;
+      ready = false; preparing = false;
     }
   };
 

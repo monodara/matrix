@@ -20,6 +20,7 @@ import {
   geometryNormalToBuildingLocal
 } from '../src/world/legacy-adapter.js';
 import { createBuildingRegistry, assertAdapterContract } from '../src/world/building-registry.js';
+import { createVisibilityController } from '../src/visibility-controller.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
 const nearArray = (a, b, eps = 1e-6) => a.length === b.length && a.every((v, i) => near(v, b[i], eps));
@@ -32,7 +33,7 @@ class MockGenerator {
     this.data = { totalHeight: options.height || 300, id: 'mock' };
     this.generateCount = 0;
     this.disposeCount = 0;
-    this.group = { name: 'mock-root', version: 0 };
+    this.group = { name: 'mock-root', version: 0, visible: true };
     this.surfaces = [
       { name: 'body', geometry: { attributes: { position: { count: 2, array: new Float32Array([0, 0, 0, 10, 0, 0]) } } } },
       { name: 'roof', geometry: { attributes: { position: { count: 1, array: new Float32Array([0, 300, 0]) } } } }
@@ -53,7 +54,7 @@ class MockGenerator {
   }
   generate() {
     this.generateCount++;
-    this.group = { name: 'mock-root', version: this.generateCount };
+    this.group = { name: 'mock-root', version: this.generateCount, visible: true };
     return this.group;
   }
   getRoot() { return this.group; }
@@ -273,6 +274,22 @@ test('Registry：工厂失败后 instanceId 可重新使用', () => {
   fail = false;
   const inst = registry.create('flaky', { instanceId: 'same#id' });
   assert.equal(inst.instanceId, 'same#id');
+});
+
+test('可见性：模式/调试/演出三个标志独立，演出隐藏 root 不影响粒子对象', () => {
+  const gen = new MockGenerator();
+  const v = createVisibilityController(gen);
+  assert.equal(gen.group.visible, true);
+  v.setShowVisible(false);
+  assert.equal(gen.group.visible, false);
+  v.setModeVisible(false);
+  v.setDebugVisible(false);
+  v.setModeVisible(true);
+  v.setDebugVisible(true);
+  assert.equal(gen.group.visible, false, '演出标志仍为 false');
+  v.setShowVisible(true);
+  assert.equal(gen.group.visible, true);
+  assert.equal(v.visible, true);
 });
 
 test('Registry：声明可选能力但缺少方法时拒绝创建', () => {

@@ -136,6 +136,17 @@ test('Night/Geometry 覆盖层随演出进度淡出', () => {
   assert.match(stage5, /setShowProgress\(app\.particles\.progress\)/, 'Stage 5 必须把粒子进度传给模式控制器');
 });
 
+test('Stage 6B.3：粒子使用共享阈值、命名空间与演出可见性', () => {
+  const p = read(join(SRC, 'particle-system.js'));
+  assert.match(p, /getThresholdDescriptor\(\)/, '必须使用共享阈值描述');
+  assert.match(p, /releaseThreshold\(/, '不得另写近似溶解算法');
+  assert.match(p, /setShowVisible\(/, '完全粒子态必须只隐藏建筑 root');
+  assert.match(p, /setDrawRange\(0, show \? sink\.cursor : 0\)/, 'INTACT 不得提交粒子');
+  assert.match(p, /aStableId.*BufferAttribute\(sink\.id\.slice/, '稳定 ID 必须保持 Uint32');
+  assert.match(p, /getGlobalId\(index\)/, '必须提供建筑命名空间 ID');
+  assert.doesNotMatch(p, /new THREE\.Sphere\(new THREE\.Vector3\(0, 414, 0\)/, '不得保留 Burj 固定包围球');
+});
+
 test('Stage 3/4/5 复用共享 AppShell，不再复制应用壳层', () => {
   for (const stage of ['main-stage3.js', 'main-stage4.js', 'main-stage5.js']) {
     const source = read(join(SRC, stage));
