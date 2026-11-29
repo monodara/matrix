@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stage 6B.5 AppShell generic contract</title>
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                 "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="viewport" style="width:800px;height:600px"></div>
+  <div id="loader"></div>
+  <div id="hud-mode"></div><div id="hud-height"></div><div id="hud-setbacks"></div>
+  <div id="hud-model-tris"></div><div id="hud-tris"></div><div id="hud-fps"></div>
+  <div id="hud-cam"></div><div id="hud-particles"></div>
+  <pre id="out">loading…</pre>
+  <script type="module">
+    import * as THREE from 'three';
+    import { AppShell } from '/src/app-shell.js?v=6b5';
+
+    function makeBuilding(id, position, rotationY, height, baseY) {
+      const root = new THREE.Group();
+      root.name = id;
+      root.position.fromArray(position);
+      root.rotation.y = rotationY;
+      const g = new THREE.BoxGeometry(40, height, 40);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+      m.position.y = height / 2;
+      root.add(m);
+      root.updateMatrixWorld(true);
+      return {
+        id, root, placement: { position, rotationY },
+        bounds: { min: [-20, baseY, -20], max: [20, baseY + height, 20] },
+        height, baseY,
+        stats: { triangles: 12, vertices: 24 }
+      };
+    }
+
+    function makeShell(buildings, settings) {
+      const container = document.getElementById('viewport');
+      const ext = { disposed: 0, dispose() { this.disposed++; } };
+      const shell = new AppShell(container, {
+        hudMode: () => 'GENERIC · DAY',
+        update(app, dt) { app.__updaterCalls = (app.__updaterCalls || 0) + 1; }
+      }, {
+        generic: true, buildings,
+        settings: settings || {
+          render: { antialias: false, shadows: false, maxPixelRatio: 1 },
+          camera: { autoFit: true, framing: { padding: 1.6 } },
+          site: { groundSize: 2000 },
+          shadow: { center: [0, 50, 0], extent: 400, maxExtent: 800 }
+        },
+        statsProvider: () => ({ height: 120, setbacks: 0, modelTris: 24 }),
+        externalResources: [ext]
+      });
+      shell.__external = ext;
+      shell.init();
+      shell.renderer.setAnimationLoop(null);
+      return shell;
+    }
+
+    const results = {};
+    {
+      const A = makeBuilding('A', [1000, 0, 0], Math.PI / 2, 120, 0);
+      const B = makeBuilding('B', [-300, 0, 0], 0, 80, 20);
+      const shell = makeShell([A, B]);
+      shell._frame(); shell._frame();
+      results.generic = {
+        boundsWorld: shell.bounds.buildingWorld,
+        aggregate: shell.bounds.sceneAggregate,
+        camera: shell.camera.position.toArray(),
+        target: shell.controls.target.toArray(),
+        hudHeight: document.getElementById('hud-height').textContent,
+        hudTris: document.getElementById('hud-model-tris').textContent,
+        updaterCalls: shell.__updaterCalls || 0,
+        shadows: shell.sunLight.shadow.camera.right
+      };
+      shell.refocus();
+      results.refocus = shell.camera.position.toArray();
+      shell.setPaused(true);
+      const before = shell.__updaterCalls || 0;
+      shell._frame();
+      results.pause = { before, after: shell.__updaterCalls || 0 };
+      shell.setPaused(false);
+      shell.dispose(); shell.dispose();
+      results.externalDisposed = shell.__external.disposed;
+      results.canvasAfterDispose = document.querySelectorAll('#viewport canvas').length;
+    }
+
+    // 旋转后 AABB 必须不同于仅平移，且不同宽高比产生不同适配距离
+    {
+      const R = makeBuilding('R', [500, 0, 200], Math.PI / 2, 100, -10);
+      const s1 = makeShell([R], {
+        render: { antialias: false, shadows: false, maxPixelRatio: 1 },
+        camera: { autoFit: true, framing: { padding: 1.5 } },
+        site: { groundSize: 1200 }, shadow: { extent: 300, maxExtent: 600 }
+      });
+      results.rotatedBounds = s1.bounds.buildingWorld[0];
+      s1.dispose();
+    }
+
+    // 空场景 / 无效 bounds 不崩溃；20 次创建销毁无 canvas 残留
+    {
+      const empty = makeShell([]);
+      results.emptyScene = { aggregate: empty.bounds.sceneAggregate, cameraFinite: empty.camera.position.toArray().every(Number.isFinite) };
+      empty.dispose();
+      for (let i = 0; i < 20; i++) {
+        const s = makeShell([makeBuilding('tmp', [0, 0, 0], 0, 50, 0)]);
+        s.dispose();
+      }
+      results.after20 = { canvases: document.querySelectorAll('#viewport canvas').length };
+    }
+
+    window.__appShellResult = results;
+    document.getElementById('out').textContent = JSON.stringify(results, null, 2);
+  </script>
+</body>
+</html>

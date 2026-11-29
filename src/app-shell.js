@@ -12,6 +12,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { CONFIG, createRng } from './config.js';
 import { BUILDING_GENERATORS } from './burj-generator-stage2-final.js';
+import {
+  normalizeBounds, transformBuildingBounds, aggregateBounds,
+  boundsCenter, boundsSize, cameraFraming, particleAnimationBounds
+} from './world/bounds.js';
 
 export function fatal(title, msg, detail) {
   if (typeof window.__burjShowError === 'function') {
@@ -51,9 +55,32 @@ export function nextPaint() {
  *   dispose(app)        释放阶段专属资源（在 renderer/建筑释放之前）
  */
 export class AppShell {
-  constructor(container, hooks = {}) {
+  constructor(container, hooks = {}, options = {}) {
     this.container = container;
     this.hooks = hooks;
+    this.options = options || {};
+    const s = this.options.settings || {};
+    this.settings = {
+      seed: Number.isFinite(s.seed) ? s.seed : CONFIG.seed,
+      building: s.building || CONFIG.building,
+      render: { ...CONFIG.render, ...(s.render || {}) },
+      environment: { ...CONFIG.environment, ...(s.environment || {}) },
+      camera: { ...CONFIG.camera, ...(s.camera || {}) },
+      site: { ...CONFIG.site, ...(s.site || {}) },
+      geometry: { ...CONFIG.geometry, ...(s.geometry || {}) },
+      shadow: s.shadow || null
+    };
+    this.generic = this.options.generic === true || Array.isArray(this.options.buildings);
+    this.buildingInstances = Array.isArray(this.options.buildings) ? this.options.buildings : [];
+    this.bounds = {
+      buildingLocal: [], buildingWorld: [], sceneAggregate: null,
+      site: null, particleAnimation: null
+    };
+    this.updaters = [];
+    this.paused = false;
+    this.hidden = typeof document !== 'undefined' && !!document.hidden;
+    this.statsProvider = this.options.statsProvider || null;
+    this.externalResources = new Set(this.options.externalResources || []);
     this.clock = new THREE.Clock();
     this.disposables = [];
     this.fps = { frames: 0, time: 0, value: 0 };
@@ -89,6 +116,7 @@ export class AppShell {
     }
 
     this._onResize = this._onResize.bind(this);
+    this._onVisibilityChange = () => { this.hidden = !!document.hidden; };
     this._onKeyDown = (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       this.hooks.keyDown?.(this, e);
@@ -108,6 +136,7 @@ export class AppShell {
   init() {
     this._initRenderer();
     this._initScene();
+    this._updateBounds();
     this._initCamera();
     this._initEnvironment();
     this._initLights();
@@ -126,6 +155,52 @@ export class AppShell {
     this.renderer.setAnimationLoop(() => this._frame());
   }
 
+  /** 计算并分离四类 Bounds；不把局部中心简单加平移代替旋转后的世界 AABB */
+  _updateBounds() {
+    const local = this.buildingInstances.map((b) => normalizeBounds(b.bounds)).filter(Boolean);
+    const world = this.buildingInstances.map((b, i) => transformBuildingBounds(b.bounds, b.placement || {})).filter(Boolean);
+    const half = this.settings.site.groundSize / 2;
+    this.bounds.buildingLocal = local;
+    this.bounds.buildingWorld = world;
+    this.bounds.site = { min: [-half, 0, -half], max: [half, 0, half] };
+    this.bounds.sceneAggregate = aggregateBounds(world);
+    const padding = (this.particles?.spread || 0) + (this.particles?.floatMax || 0);
+    this.bounds.particleAnimation = this.bounds.sceneAggregate
+      ? particleAnimationBounds(this.bounds.sceneAggregate, padding, 0)
+      : null;
+  }
+
+  /** 用户主动重新聚焦；不每帧自动重置相机 */
+  refocus() {
+    if (!this.generic || !this.bounds.sceneAggregate) return false;
+    const framing = cameraFraming(
+      this.bounds.sceneAggregate,
+      Math.max(0.1, window.innerWidth / Math.max(1, window.innerHeight)),
+      this.settings.camera.fov,
+      this.settings.camera.framing || {}
+    );
+    if (!framing) return false;
+    this.controls.target.fromArray(framing.target);
+    this.camera.position.fromArray(framing.position);
+    this.controls.update();
+    return true;
+  }
+
+  addUpdater(fn) {
+    if (typeof fn !== 'function' || this.updaters.includes(fn)) return false;
+    this.updaters.push(fn);
+    return true;
+  }
+
+  removeUpdater(fn) {
+    const i = this.updaters.indexOf(fn);
+    if (i < 0) return false;
+    this.updaters.splice(i, 1);
+    return true;
+  }
+
+  setPaused(value) { this.paused = !!value; }
+
   /* ---------------------------------------------------------------- */
   /* 渲染器                                                            */
   /* ---------------------------------------------------------------- */
@@ -133,7 +208,7 @@ export class AppShell {
     let renderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: CONFIG.render.antialias,
+        antialias: this.settings.render.antialias,
         powerPreference: 'high-performance'
       });
     } catch (err) {
@@ -143,12 +218,12 @@ export class AppShell {
       renderer.dispose();
       throw new Error('当前环境未提供 WebGL 2.0 上下文。');
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.render.maxPixelRatio));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.settings.render.maxPixelRatio));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = CONFIG.render.exposure;
-    renderer.shadowMap.enabled = CONFIG.render.shadows;
+    renderer.toneMappingExposure = this.settings.render.exposure;
+    renderer.shadowMap.enabled = this.settings.render.shadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
     this.container.appendChild(renderer.domElement);
@@ -159,7 +234,7 @@ export class AppShell {
   /* 场景与太阳方向                                                    */
   /* ---------------------------------------------------------------- */
   _initScene() {
-    const env = CONFIG.environment;
+    const env = this.settings.environment;
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(env.fogColor, env.fogDensity);
     const phi = THREE.MathUtils.degToRad(90 - env.sunElevationDeg);
@@ -171,10 +246,21 @@ export class AppShell {
   /* 摄像机                                                            */
   /* ---------------------------------------------------------------- */
   _initCamera() {
-    const c = CONFIG.camera;
+    const c = this.settings.camera;
     const camera = new THREE.PerspectiveCamera(c.fov, window.innerWidth / window.innerHeight, c.near, c.far);
-    camera.position.set(c.position[0], c.position[1], c.position[2]);
-    camera.lookAt(c.target[0], c.target[1], c.target[2]);
+    let pos = c.position, target = c.target;
+    if (this.generic && c.autoFit && this.bounds.sceneAggregate) {
+      const framing = cameraFraming(
+        this.bounds.sceneAggregate,
+        Math.max(0.1, window.innerWidth / Math.max(1, window.innerHeight)),
+        c.fov,
+        c.framing || {}
+      );
+      if (framing) { pos = framing.position; target = framing.target; }
+    }
+    camera.position.set(pos[0], pos[1], pos[2]);
+    camera.lookAt(target[0], target[1], target[2]);
+    this._initialCamera = { position: pos.slice(), target: target.slice() };
     this.camera = camera;
   }
 
@@ -182,7 +268,7 @@ export class AppShell {
   /* 天空 + PMREM 环境反射                                             */
   /* ---------------------------------------------------------------- */
   _applySkyUniforms(sky) {
-    const env = CONFIG.environment;
+    const env = this.settings.environment;
     const u = sky.material.uniforms;
     u.turbidity.value = env.turbidity;
     u.rayleigh.value = env.rayleigh;
@@ -192,12 +278,12 @@ export class AppShell {
   }
 
   _initEnvironment() {
-    const env = CONFIG.environment;
+    const env = this.settings.environment;
 
     // 可见天空（缩放至相机远裁剪面以内：盒子角点距离 ≈ 0.866 × scale）
     const sky = new Sky();
     sky.name = 'sky';
-    sky.scale.setScalar(Math.min(25000, CONFIG.camera.far * 0.8));
+    sky.scale.setScalar(Math.min(25000, this.settings.camera.far * 0.8));
     this._applySkyUniforms(sky);
     this.scene.add(sky);
     this.disposables.push(sky.geometry, sky.material);
@@ -234,7 +320,7 @@ export class AppShell {
   /* 灯光与阴影                                                        */
   /* ---------------------------------------------------------------- */
   _initLights() {
-    const env = CONFIG.environment;
+    const env = this.settings.environment;
 
     const hemi = new THREE.HemisphereLight(env.hemiSky, env.hemiGround, env.hemiIntensity);
     hemi.name = 'hemi';
@@ -242,17 +328,33 @@ export class AppShell {
 
     const sun = new THREE.DirectionalLight(env.sunColor, env.sunIntensity);
     sun.name = 'sun';
-    // 以塔身中部为阴影焦点：塔高 828 m 在光源视平面上的投影约 828·cos(仰角)
-    const focus = new THREE.Vector3(0, 414, 0);
+    let focus = new THREE.Vector3(0, 414, 0);
+    let extent = Math.max(260, 828 * Math.cos(THREE.MathUtils.degToRad(env.sunElevationDeg)) * 0.5 + 140);
+    if (this.generic) {
+      const cfg = this.settings.shadow || {};
+      const agg = this.bounds.sceneAggregate;
+      if (Array.isArray(cfg.center) && cfg.center.length === 3) {
+        focus = new THREE.Vector3().fromArray(cfg.center);
+      } else if (agg) {
+        focus = new THREE.Vector3().fromArray(boundsCenter(agg));
+      }
+      if (Number.isFinite(cfg.extent) && cfg.extent > 0) {
+        extent = cfg.extent;
+      } else if (agg) {
+        const sz = boundsSize(agg);
+        extent = Math.max(260, Math.max(sz[0], sz[1], sz[2]) * 0.6 + 140);
+      }
+      const maxExtent = Number.isFinite(cfg.maxExtent) ? cfg.maxExtent : 4000;
+      extent = Math.min(maxExtent, extent);
+    }
     const distance = 1600;
     sun.target.position.copy(focus);
     sun.position.copy(focus).addScaledVector(this.sunDirection, distance);
 
-    sun.castShadow = CONFIG.render.shadows;
-    const size = CONFIG.render.shadowMapSize;
+    sun.castShadow = this.settings.render.shadows;
+    const size = this.settings.render.shadowMapSize;
     sun.shadow.mapSize.set(size, size);
     const elev = THREE.MathUtils.degToRad(env.sunElevationDeg);
-    const extent = Math.max(260, 828 * Math.cos(elev) * 0.5 + 140);
     const cam = sun.shadow.camera;
     cam.left = -extent;
     cam.right = extent;
@@ -350,8 +452,8 @@ export class AppShell {
   }
 
   _initSite() {
-    const site = CONFIG.site;
-    const rng = createRng(CONFIG.seed ^ 0x5a17e);
+    const site = this.settings.site;
+    const rng = createRng(this.settings.seed ^ 0x5a17e);
     const group = new THREE.Group();
     group.name = 'site';
 
@@ -472,16 +574,31 @@ export class AppShell {
   /* 建筑                                                              */
   /* ---------------------------------------------------------------- */
   _initBuilding() {
-    const Generator = BUILDING_GENERATORS[CONFIG.building];
+    if (this.generic) {
+      const t0 = performance.now();
+      for (const instance of this.buildingInstances) {
+        const root = instance.root || instance.group;
+        if (root && !root.parent) this.scene.add(root);
+      }
+      const stats = this.buildingInstances.map(i => i.stats || i.adapter?.getStats?.() || {});
+      this.buildingStats = {
+        triangles: stats.reduce((s, v) => s + (v.triangles || 0), 0),
+        vertices: stats.reduce((s, v) => s + (v.vertices || 0), 0),
+        instances: stats.reduce((s, v) => s + (v.instances || 0), 0)
+      };
+      console.info(`[AppShell] generic buildings: ${this.buildingInstances.length}, ${formatInt(this.buildingStats.triangles)} triangles, ${(performance.now() - t0).toFixed(1)} ms`);
+      return;
+    }
+    const Generator = BUILDING_GENERATORS[this.settings.building];
     if (!Generator) {
       throw new Error(
-        `未注册的建筑生成器：${CONFIG.building}（可用：${Object.keys(BUILDING_GENERATORS).join(', ')}）`
+        `未注册的建筑生成器：${this.settings.building}（可用：${Object.keys(BUILDING_GENERATORS).join(', ')}）`
       );
     }
     const t0 = performance.now();
     this.generator = new Generator({
-      seed: CONFIG.seed,
-      radialSegments: CONFIG.geometry.radialSegments
+      seed: this.settings.seed,
+      radialSegments: this.settings.geometry.radialSegments
     });
     this.building = this.generator.generate();
     this.scene.add(this.building);
@@ -498,7 +615,7 @@ export class AppShell {
   /* OrbitControls                                                     */
   /* ---------------------------------------------------------------- */
   _initControls() {
-    const c = CONFIG.camera;
+    const c = this.settings.camera;
     const controls = new OrbitControls(this.camera, this.renderer.domElement);
     controls.target.set(c.target[0], c.target[1], c.target[2]);
     controls.enableDamping = true;
@@ -523,6 +640,15 @@ export class AppShell {
    * 相邻高度桶取最大值做保守扩展，避免退台边缘出现漏判。
    */
   _buildCameraClearance() {
+    if (this.generic) {
+      const obstacles = this.bounds.buildingWorld.map((b) => ({
+        center: [(b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2],
+        radius: Math.max(Math.abs(b.max[0] - b.min[0]), Math.abs(b.max[2] - b.min[2])) / 2,
+        minY: b.min[1], maxY: b.max[1]
+      })).filter(o => o.radius > 0 && Number.isFinite(o.radius));
+      this._cameraClearance = obstacles.length ? { obstacles } : null;
+      return;
+    }
     const step = 3.6;
     const height = Number(this.generator?.data?.totalHeight ?? this.generator?.data?.measuredHeight ?? 828);
     const bins = Math.max(1, Math.ceil((height + step) / step));
@@ -557,6 +683,18 @@ export class AppShell {
     const clearance = this._cameraClearance;
     if (!clearance) return;
     const p = this.camera.position;
+    if (clearance.obstacles) {
+      for (const o of clearance.obstacles) {
+        if (p.y < o.minY - 10 || p.y > o.maxY + 10) continue;
+        const dx = p.x - o.center[0], dz = p.z - o.center[1];
+        const d = Math.hypot(dx, dz);
+        const safe = o.radius + 6;
+        if (d >= safe) continue;
+        if (d < 1e-4) { p.x = o.center[0] + safe; p.z = o.center[1]; }
+        else { p.x = o.center[0] + dx / d * safe; p.z = o.center[1] + dz / d * safe; }
+      }
+      return;
+    }
     if (p.y > clearance.height + 10) return; // 顶部上方可以自由俯视
     const bin = Math.min(clearance.bins - 1, Math.max(0, Math.floor(p.y / clearance.step)));
     const safeRadius = clearance.radii[bin] + 6; // 6 m 余量，大于相机近裁剪面
@@ -575,15 +713,13 @@ export class AppShell {
   /** 限制平移范围，避免目标点/相机进入地下或远离场地 */
   _constrainCamera() {
     const target = this.controls.target;
-    const buildingHeight = Number(
-      this.generator?.data?.totalHeight ??
-      this.generator?.data?.measuredHeight ??
-      828
-    );
+    const buildingHeight = this.generic
+      ? (this.bounds.sceneAggregate?.max[1] ?? this.settings.camera.defaultHeight ?? 100)
+      : Number(this.generator?.data?.totalHeight ?? this.generator?.data?.measuredHeight ?? 828);
     const maxY = buildingHeight + 50;
     target.y = THREE.MathUtils.clamp(target.y, 0, maxY);
     const horiz = Math.hypot(target.x, target.z);
-    const maxR = CONFIG.site.groundSize * 0.3;
+    const maxR = this.settings.site.groundSize * 0.3;
     if (horiz > maxR) {
       const s = maxR / horiz;
       target.x *= s;
@@ -601,6 +737,7 @@ export class AppShell {
     window.addEventListener('orientationchange', this._onResize);
     window.addEventListener('pagehide', this._onPageHide);
     window.addEventListener('keydown', this._onKeyDown);
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
     this.renderer.domElement.addEventListener('webglcontextlost', this._onContextLost, false);
     this.renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -611,7 +748,7 @@ export class AppShell {
     const h = Math.max(1, window.innerHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.render.maxPixelRatio));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.settings.render.maxPixelRatio));
     this.renderer.setSize(w, h);
     if (this.matrix && typeof this.matrix.resize === 'function') this.matrix.resize();
     this.hooks.resize?.(this);
@@ -623,14 +760,19 @@ export class AppShell {
   _initHudStatic() {
     const s = this.buildingStats;
     setText(this.hud.mode, this.hooks.hudMode?.(this) ?? '');
-    if (s) {
+    const provider = this.statsProvider ? (this.statsProvider(this) || {}) : {};
+    if (s || provider.height !== undefined || this.generic) {
       const data = this.generator && this.generator.data;
-      const height = Number(data?.totalHeight ?? data?.measuredHeight ?? 828);
-      const setbacks = data?.setbacks?.length ?? 0;
+      const height = Number(
+        provider.height ??
+        (this.generic ? (this.bounds.sceneAggregate?.max[1] ?? 0) : (data?.totalHeight ?? data?.measuredHeight ?? 828))
+      );
+      const setbacks = provider.setbacks ?? (this.generic ? 0 : (data?.setbacks?.length ?? 0));
+      const triangles = provider.modelTris ?? s?.triangles ?? 0;
 
       setText(this.hud.height, `${height.toFixed(1)} m`);
       setText(this.hud.setbacks, `${setbacks}`);
-      setText(this.hud.modelTris, formatInt(s.triangles));
+      setText(this.hud.modelTris, formatInt(triangles));
     }
   }
 
@@ -649,11 +791,16 @@ export class AppShell {
   /* ---------------------------------------------------------------- */
   _frame() {
     if (this.disposed) return;
-    const delta = Math.min(this.clock.getDelta(), 1);
+    const rawDelta = this.clock.getDelta();
+    if (this.paused || this.hidden) return;
+    const delta = Math.min(rawDelta, this.generic ? 0.05 : 1);
 
     this.controls.update();
     this._constrainCamera();
     this.hooks.update?.(this, delta);
+    for (const fn of this.updaters) {
+      try { fn(this, delta); } catch (err) { console.error('[AppShell] updater error', err); }
+    }
 
     this.renderer.render(this.scene, this.camera);
 
@@ -688,6 +835,8 @@ export class AppShell {
     window.removeEventListener('orientationchange', this._onResize);
     window.removeEventListener('pagehide', this._onPageHide);
     window.removeEventListener('keydown', this._onKeyDown);
+    document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    this.updaters.length = 0;
 
     this.hooks.dispose?.(this);
 
@@ -705,7 +854,7 @@ export class AppShell {
       this.building = null;
     }
     for (const d of this.disposables) {
-      if (d && typeof d.dispose === 'function') d.dispose();
+      if (d && !this.externalResources.has(d) && typeof d.dispose === 'function') d.dispose();
     }
     this.disposables = [];
     if (this.envRenderTarget) {
