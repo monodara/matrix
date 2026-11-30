@@ -299,13 +299,21 @@ export function createMatrixEffect({ scene, generator, building = null, options 
   const buildingMatrix = building
     ? (building.root?.matrixWorld?.elements ? Array.from(building.root.matrixWorld.elements) : mat4Identity())
     : (surfaces.some((s) => s?.matrixWorld) ? mat4Identity() : null);
+  // 表面条目若未给出 matrixWorld，则它与 building.root 重合（相对矩阵应为单位阵）。
+  // 传 null 会让 offsetGeometry 计算 inverse(building.root)，把已摆放建筑上的
+  // 字符流错误地移到世界原点。此处显式用 root.matrixWorld 作为 meshMatrix。
+  const meshMatrixFallback = building && buildingMatrix
+    ? (building.root?.matrixWorld?.elements ? Array.from(building.root.matrixWorld.elements) : null)
+    : null;
   const ownedGeometries = [];
   const ownedInstanced = [];
   for (const surface of surfaces) {
     if (!surface?.geometry) continue;
     const meshMatrix = Array.isArray(surface.matrixWorld)
       ? surface.matrixWorld.slice()
-      : (surface.matrixWorld?.elements ? Array.from(surface.matrixWorld.elements) : null);
+      : (surface.matrixWorld?.elements
+        ? Array.from(surface.matrixWorld.elements)
+        : meshMatrixFallback);
     const instances = instanceArrays(surface);
     const geometry = offsetGeometry(surface.geometry, 0.25, buildingMatrix, meshMatrix, null);
     ownedGeometries.push(geometry);

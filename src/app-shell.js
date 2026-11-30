@@ -328,47 +328,66 @@ export class AppShell {
 
     const sun = new THREE.DirectionalLight(env.sunColor, env.sunIntensity);
     sun.name = 'sun';
+    sun.castShadow = this.settings.render.shadows;
+    const size = this.settings.render.shadowMapSize;
+    sun.shadow.mapSize.set(size, size);
+    sun.shadow.bias = -0.0002;
+    sun.shadow.normalBias = 0.4;
+
+    this.scene.add(sun, sun.target);
+    this.sunLight = sun;
+    this._applyShadowBounds(this.settings.shadow);
+  }
+
+  /** 阴影范围应用：初始化与建筑集合变化共用同一实现，Extent 始终有上限。 */
+  _applyShadowBounds(cfg = null) {
+    const sun = this.sunLight;
+    if (!sun) return;
+    const env = this.settings.environment;
+    const elev = THREE.MathUtils.degToRad(env.sunElevationDeg);
     let focus = new THREE.Vector3(0, 414, 0);
-    let extent = Math.max(260, 828 * Math.cos(THREE.MathUtils.degToRad(env.sunElevationDeg)) * 0.5 + 140);
+    let extent = Math.max(260, 828 * Math.cos(elev) * 0.5 + 140);
     if (this.generic) {
-      const cfg = this.settings.shadow || {};
+      const config = cfg || {};
       const agg = this.bounds.sceneAggregate;
-      if (Array.isArray(cfg.center) && cfg.center.length === 3) {
-        focus = new THREE.Vector3().fromArray(cfg.center);
+      if (Array.isArray(config.center) && config.center.length === 3) {
+        focus = new THREE.Vector3().fromArray(config.center);
       } else if (agg) {
         focus = new THREE.Vector3().fromArray(boundsCenter(agg));
       }
-      if (Number.isFinite(cfg.extent) && cfg.extent > 0) {
-        extent = cfg.extent;
+      if (Number.isFinite(config.extent) && config.extent > 0) {
+        extent = config.extent;
       } else if (agg) {
         const sz = boundsSize(agg);
         extent = Math.max(260, Math.max(sz[0], sz[1], sz[2]) * 0.6 + 140);
       }
-      const maxExtent = Number.isFinite(cfg.maxExtent) ? cfg.maxExtent : 4000;
+      const maxExtent = Number.isFinite(config.maxExtent) ? config.maxExtent : 4000;
       extent = Math.min(maxExtent, extent);
     }
     const distance = 1600;
     sun.target.position.copy(focus);
     sun.position.copy(focus).addScaledVector(this.sunDirection, distance);
-
-    sun.castShadow = this.settings.render.shadows;
-    const size = this.settings.render.shadowMapSize;
-    sun.shadow.mapSize.set(size, size);
-    const elev = THREE.MathUtils.degToRad(env.sunElevationDeg);
     const cam = sun.shadow.camera;
     cam.left = -extent;
     cam.right = extent;
     cam.top = extent;
     cam.bottom = -extent;
     cam.near = 10;
-    // 光线自焦点继续到达地面所需距离 + 余量
     cam.far = distance + focus.y / Math.max(0.1, Math.sin(elev)) + 400;
     cam.updateProjectionMatrix();
-    sun.shadow.bias = -0.0002;
-    sun.shadow.normalBias = 0.4;
+    if (this.renderer && this.renderer.shadowMap) this.renderer.shadowMap.needsUpdate = true;
+    this._shadowExtent = extent;
+  }
 
-    this.scene.add(sun, sun.target);
-    this.sunLight = sun;
+  /** WorldShell 在建筑增删/移动后调用；不重建 Renderer 或主循环。 */
+  setShadowBounds(config) {
+    this.settings.shadow = config || null;
+    this._applyShadowBounds(this.settings.shadow);
+  }
+
+  /** WorldShell 在建筑增删后调用；单建筑保留精确 clearance，多建筑用世界 AABB 障碍。 */
+  refreshCameraClearance() {
+    this._buildCameraClearance();
   }
 
   /* ---------------------------------------------------------------- */

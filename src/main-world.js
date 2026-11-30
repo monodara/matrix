@@ -20,8 +20,12 @@ const placement = {
   rotationY: num('ry', 0) * Math.PI / 180
 };
 const world = createWorldShell({
-  placement,
-  quality: params.get('quality') || 'mid'
+  quality: params.get('quality') || 'mid',
+  initialBuildings: [{
+    typeId: 'burj-khalifa',
+    instanceId: 'burj-main',
+    placement
+  }]
 });
 window.__burjWorldShell = world;
 

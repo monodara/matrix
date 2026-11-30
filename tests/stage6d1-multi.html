@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stage 6D.1 multi-building contract tests</title>
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                 "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="loader"></div>
+  <div id="hud-mode"></div><div id="hud-height"></div><div id="hud-setbacks"></div>
+  <div id="hud-model-tris"></div><div id="hud-tris"></div><div id="hud-fps"></div>
+  <div id="hud-cam"></div><div id="hud-particles"></div>
+  <pre id="out">loading…</pre>
+  <script type="module">
+    import { WorldShell } from '/src/world/world-shell.js?v=6d1';
+    import { MODE } from '/src/mode-controller.js?v=6d1';
+
+    const viewport = document.getElementById('viewport');
+    const results = {};
+
+    function bootWorld(options = {}) {
+      const t0 = performance.now();
+      const world = new WorldShell({ worldEnvironmentSync: false, initialBuildings: [], ...options });
+      const app = world.createApp(viewport);
+      app.init();
+      app.renderer.setAnimationLoop(null);
+      const initMs = performance.now() - t0;
+      return { world, app, initMs };
+    }
+    function tick(world, app, n = 1) {
+      for (let i = 0; i < n; i++) world._update(app, 0.05);
+      app.renderer.render(app.scene, app.camera);
+    }
+    function stats(app) {
+      const m = app.renderer.info.memory, r = app.renderer.info.render;
+      return {
+        calls: r.calls, triangles: r.triangles, points: r.points,
+        geometries: m.geometries, textures: m.textures,
+        programs: app.renderer.info.programs?.length ?? -1
+      };
+    }
+    async function prepareAll(world, app) {
+      for (const b of world.listBuildings()) {
+        const p = b.particles;
+        if (!p) continue;
+        p.prepare();
+      }
+      for (let i = 0; i < 1200; i++) {
+        const all = world.listBuildings().every((b) => !b.particles || b.particles.ready);
+        if (all) break;
+        tick(world, app);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    }
+
+    const { world, app } = bootWorld();
+    results.empty = { bounds: world.getWorldBounds(), buildings: world.listBuildings().length, api: typeof world.addBuilding === 'function' };
+
+    // 1) 添加四种建筑 + 重复/非法拒绝
+    const A = world.addBuilding('burj-khalifa', { instanceId: 'burj-a', placement: { position: [-520, 0, 0] } });
+    const B = world.addBuilding('burj-khalifa', { instanceId: 'burj-b', placement: { position: [520, 0, 0], rotationY: Math.PI / 6 } });
+    const C = world.addBuilding('mock-cube', { instanceId: 'cube-1', placement: { position: [0, 0, -420] } });
+    const D = world.addBuilding('mock-truss', { instanceId: 'truss-1', placement: { position: [0, 0, 420] } });
+    let dup = false, bad = false;
+    try { world.addBuilding('mock-cube', { instanceId: 'burj-a' }); } catch (e) { dup = /重复/.test(e.message); }
+    try { world.addBuilding('unknown-type', { instanceId: 'bad-1' }); } catch (e) { bad = true; }
+    world.setActiveBuilding('burj-a');
+    await prepareAll(world, app);
+    tick(world, app);
+    results.add = {
+      ids: world.listBuildings().map((b) => b.instanceId),
+      duplicateRejected: dup, unknownRejected: bad,
+      types: world.listBuildings().map((b) => b.typeId),
+      singleCanvas: viewport.querySelectorAll('canvas').length,
+      stats: stats(app), worldStats: world.getStats()
+    };
+
+    // 2) 局部模式隔离 + 全局环境不跟随单栋
+    const exposureBefore = app.renderer.toneMappingExposure;
+    const skyBefore = app.scene.getObjectByName('sky').visible;
+    world.setBuildingMode('burj-a', MODE.MATRIX);
+    world.setBuildingMode('burj-b', MODE.NIGHT);
+    tick(world, app, 30);
+    results.modeIsolation = {
+      a: world.getBuilding('burj-a').mode,
+      b: world.getBuilding('burj-b').mode,
+      exposureBefore, exposureAfter: app.renderer.toneMappingExposure,
+      skyBefore, skyAfter: app.scene.getObjectByName('sky').visible,
+      worldEnv: world.worldEnvironmentMode
+    };
+    // 显式世界环境模式（唯一写入者）
+    world.setWorldEnvironmentMode(MODE.NIGHT);
+    const nightEnv = { sky: app.scene.getObjectByName('sky').visible, exposure: app.renderer.toneMappingExposure };
+    world.setWorldEnvironmentMode(MODE.DAY);
+    results.worldEnv = { nightEnv, daySky: app.scene.getObjectByName('sky').visible };
+
+    // 3) 真实演出隔离 + 阴影引用计数
+    world.setBuildingMode('burj-a', MODE.DAY);
+    world.setBuildingMode('burj-b', MODE.DAY);
+    tick(world, app, 30);
+    world.toggleShow('burj-a');
+    tick(world, app, 4);
+    const lockA = {
+      aState: world.getBuilding('burj-a').particles.state,
+      aLock: world.getBuilding('burj-a').showLock,
+      bLock: world.getBuilding('burj-b').showLock,
+      rejectA: world.setBuildingMode('burj-a', MODE.GEOMETRY),
+      acceptB: world.setBuildingMode('burj-b', MODE.GEOMETRY),
+      holders: world.shadowController?.holders ?? -1,
+      sunShadow: app.scene.getObjectByName('sun').castShadow
+    };
+    world.toggleShow('burj-b');
+    tick(world, app, 4);
+    const both = { holders: world.shadowController.holders, sunShadow: app.scene.getObjectByName('sun').castShadow };
+    world.cancelBuilding('burj-a');
+    tick(world, app, 150);
+    const afterCancelA = {
+      a: world.getBuilding('burj-a').particles.state,
+      b: world.getBuilding('burj-b').particles.state,
+      holders: world.shadowController.holders,
+      sunShadow: app.scene.getObjectByName('sun').castShadow
+    };
+    world.cancelBuilding('burj-b');
+    tick(world, app, 150);
+    const afterCancelB = { holders: world.shadowController.holders, sunShadow: app.scene.getObjectByName('sun').castShadow };
+    results.showIsolation = { lockA, both, afterCancelA, afterCancelB };
+
+    // 4) 演出中删除 A；B 不受影响；新增 C 可演出
+    world.toggleShow('burj-a');
+    tick(world, app, 4);
+    const beforeDelete = { a: world.getBuilding('burj-a').particles.state, b: world.getBuilding('burj-b').particles.state, holders: world.shadowController.holders };
+    world.removeBuilding('burj-a');
+    tick(world, app, 4);
+    const afterDelete = {
+      hasA: world.hasBuilding('burj-a'), b: world.getBuilding('burj-b').particles.state,
+      holders: world.shadowController.holders, ids: world.listBuildings().map((b) => b.instanceId)
+    };
+    world.cancelBuilding('burj-b');
+    tick(world, app, 150);
+    await prepareAll(world, app);
+    const cShow = world.toggleShow('cube-1');
+    tick(world, app, 4);
+    results.deleteDuringShow = {
+      beforeDelete, afterDelete, newCShow: cShow,
+      cState: world.getBuilding('cube-1').particles.state,
+      cType: world.getBuilding('cube-1').typeId
+    };
+    world.cancelBuilding('cube-1');
+    tick(world, app, 150);
+
+    // 5) 动态 Bounds 与位置/旋转
+    const bLocal = JSON.stringify(world.getBuilding('burj-b').localBounds);
+    const camBefore = app.camera.position.toArray(), targetBefore = app.controls.target.toArray();
+    world.setBuildingPlacement('burj-b', { position: [1000, 0, 0], rotationY: Math.PI / 2 });
+    tick(world, app);
+    results.placement = {
+      localStable: bLocal === JSON.stringify(world.getBuilding('burj-b').localBounds),
+      worldBounds: world.getBuilding('burj-b').worldBounds,
+      aggregate: world.getWorldBounds(),
+      cameraUnchanged: JSON.stringify(camBefore) === JSON.stringify(app.camera.position.toArray()) &&
+        JSON.stringify(targetBefore) === JSON.stringify(app.controls.target.toArray())
+    };
+
+    // 6) 动态添加/删除 20 次，资源稳定
+    const memBefore = stats(app);
+    for (let i = 0; i < 20; i++) {
+      const id = `cycle-${i}`;
+      world.addBuilding('mock-cube', { instanceId: id, placement: { position: [i * 5, 0, 0] } });
+      tick(world, app);
+      world.removeBuilding(id);
+    }
+    tick(world, app);
+    const memAfter = stats(app);
+    results.cycles = { before: memBefore, after: memAfter, canvas: viewport.querySelectorAll('canvas').length };
+
+    // 7) 删除全部 → 空世界 → 再添加 → 销毁
+    for (const id of world.listBuildings().map((b) => b.instanceId)) world.removeBuilding(id);
+    results.emptyAgain = { bounds: world.getWorldBounds(), count: world.listBuildings().length };
+    const revived = world.addBuilding('mock-truss', { instanceId: 'revived' });
+    tick(world, app);
+    results.revived = { id: revived.instanceId, mode: revived.mode };
+    app.dispose(); app.dispose();
+    results.dispose = { disposed: world.disposed, canvas: viewport.querySelectorAll('canvas').length, rendererNull: app.renderer === null };
+
+    // 8) 部分初始化失败不影响已有实例
+    const failing = new WorldShell({
+      worldEnvironmentSync: false,
+      initialBuildings: [
+        { typeId: 'burj-khalifa', instanceId: 'keep', placement: { position: [0, 0, 0] } },
+        { typeId: 'unknown-type', instanceId: 'fail' }
+      ]
+    });
+    let initThrew = false;
+    try { failing.createApp(viewport); } catch (e) { initThrew = true; }
+    failing.dispose();
+    results.partialFailure = { threw: initThrew, buildings: failing.listBuildings().length, disposed: failing.disposed };
+
+    // 9) 性能基线：单 Burj / 双 Burj / Burj + Mock
+    const perf = {};
+    for (const [name, defs] of [
+      ['single', [{ typeId: 'burj-khalifa', instanceId: 'p-single' }]],
+      ['dual', [
+        { typeId: 'burj-khalifa', instanceId: 'p-a', placement: { position: [-400, 0, 0] } },
+        { typeId: 'burj-khalifa', instanceId: 'p-b', placement: { position: [400, 0, 0] } }
+      ]],
+      ['mixed', [
+        { typeId: 'burj-khalifa', instanceId: 'p-mix' },
+        { typeId: 'mock-truss', instanceId: 'p-truss', placement: { position: [300, 0, 0] } }
+      ]]
+    ]) {
+      const s = bootWorld({ initialBuildings: defs });
+      const t0 = performance.now();
+      await prepareAll(s.world, s.app);
+      const prepareMs = performance.now() - t0;
+      tick(s.world, s.app);
+      perf[name] = { initMs: +s.initMs.toFixed(1), prepareMs: +prepareMs.toFixed(1), ...stats(s.app) };
+      s.app.dispose();
+    }
+    results.performance = perf;
+
+    window.__multiResult = results;
+    document.getElementById('out').textContent = JSON.stringify(results, null, 2);
+  </script>
+</body>
+</html>

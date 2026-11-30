@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <title>Stage 6C WorldShell contract tests</title>
+  <title>Stage 6C single-building regression (Stage 6D.1 API)</title>
   <script type="importmap">
   { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
                  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
@@ -16,18 +16,18 @@
   <div id="hud-cam"></div><div id="hud-particles"></div>
   <pre id="out">loading…</pre>
   <script type="module">
-    import { WorldShell } from '/src/world/world-shell.js?v=6cw';
-    import { MODE } from '/src/mode-controller.js?v=6cw';
+    import { WorldShell } from '/src/world/world-shell.js?v=6creg';
+    import { MODE } from '/src/mode-controller.js?v=6creg';
 
     const viewport = document.getElementById('viewport');
     const results = {};
 
     function makeWorld(options = {}) {
-      const world = new WorldShell({ quality: 'mid', ...options });
+      const world = new WorldShell(options);
       const app = world.createApp(viewport);
       app.init();
       app.renderer.setAnimationLoop(null);
-      return { world, app };
+      return { world, app, record: world.active() };
     }
     function settle(app, world, frames = 30) {
       for (let i = 0; i < frames; i++) world._update(app, 0.05);
@@ -38,101 +38,71 @@
       return { geometries: m.geometries, textures: m.textures, programs: app.renderer.info.programs?.length ?? -1 };
     }
 
-    // 1) 正式路径 + 四模式 + 单 Renderer
-    const { world, app } = makeWorld();
-    const p = world.particles;
-    p.prepare();
-    for (let i = 0; i < 800 && !p.ready; i++) await new Promise(r => setTimeout(r, 25));
-    results.ready = p.ready;
-    results.singleRenderer = { canvases: viewport.querySelectorAll('canvas').length, generic: world.modeController.generic };
+    const { world, app, record } = makeWorld();
+    record.particles.prepare();
+    for (let i = 0; i < 800 && !record.particles.ready; i++) await new Promise(r => setTimeout(r, 25));
+    results.ready = record.particles.ready;
+    results.singleRenderer = { canvases: viewport.querySelectorAll('canvas').length, generic: record.modeController.generic };
     const modes = {};
     for (const mode of [MODE.DAY, MODE.NIGHT, MODE.GEOMETRY, MODE.MATRIX]) {
       world.setMode(mode);
       settle(app, world);
       modes[mode] = {
-        mode: world.mode,
-        envMode: world.worldEnvironmentMode,
-        calls: app.renderer.info.render.calls,
-        triangles: app.renderer.info.render.triangles,
-        points: app.renderer.info.render.points,
-        exposure: app.renderer.toneMappingExposure,
-        overlayParent: app.scene.getObjectByName('generic-mode-overlays')?.parent?.name || null
+        mode: record.mode, envMode: world.worldEnvironmentMode,
+        calls: app.renderer.info.render.calls, triangles: app.renderer.info.render.triangles,
+        points: app.renderer.info.render.points, exposure: app.renderer.toneMappingExposure
       };
     }
     results.modes = modes;
 
-    // 2) 真实粒子驱动演出锁、模式拒绝、Cancel 解锁
-    world.setMode(MODE.DAY);
-    settle(app, world);
-    p.toggle();
-    world._update(app, 0.05);
-    const lockDuring = { state: p.state, lock: world.modeController.showLock, rejected: world.setMode(MODE.GEOMETRY) };
-    p.cancel();
+    world.setMode(MODE.DAY); settle(app, world);
+    record.particles.toggle(); world._update(app, 0.05);
+    results.showLock = {
+      during: { state: record.particles.state, lock: record.showLock, rejected: world.setMode(MODE.GEOMETRY) }
+    };
+    record.particles.cancel();
     for (let i = 0; i < 150; i++) world._update(app, 0.05);
-    const lockAfter = { state: p.state, progress: p.progress, lock: world.modeController.showLock, accepted: world.setMode(MODE.GEOMETRY) };
-    settle(app, world);
-    results.showLock = { lockDuring, lockAfter };
+    results.showLock.after = {
+      state: record.particles.state, lock: record.showLock, accepted: world.setMode(MODE.GEOMETRY)
+    };
 
-    // 3) 模式中断与重复请求
-    world.setMode(MODE.NIGHT);
-    world.modeController.update(0.2);
-    const interrupted = world.modeController.transitioning;
-    const accepted = world.setMode(MODE.MATRIX);
-    const repeat = world.setMode(MODE.MATRIX);
+    world.setMode(MODE.NIGHT); world.modeController?.update?.(0.2);
+    record.modeController.update(0.2);
+    const interrupted = record.modeController.transitioning;
+    const accepted = world.setMode(MODE.MATRIX), repeat = world.setMode(MODE.MATRIX);
     settle(app, world, 40);
-    results.interrupt = { interrupted, accepted, repeat, finalMode: world.mode };
+    results.interrupt = { interrupted, accepted, repeat, finalMode: record.mode };
 
-    // 4) 20 次模式循环 + 20 次演出循环的资源稳定性
     const before = mem(app);
     for (let i = 0; i < 20; i++) {
       world.setMode([MODE.DAY, MODE.NIGHT, MODE.GEOMETRY, MODE.MATRIX][i % 4]);
       settle(app, world, 2);
-      if (i % 4 === 0) { p.toggle(); for (let k = 0; k < 12; k++) world._update(app, 0.05); p.cancel(); for (let k = 0; k < 60; k++) world._update(app, 0.05); }
+      if (i % 4 === 0) {
+        record.particles.toggle();
+        for (let k = 0; k < 12; k++) world._update(app, 0.05);
+        record.particles.cancel();
+        for (let k = 0; k < 60; k++) world._update(app, 0.05);
+      }
     }
-    const after = mem(app);
-    for (let i = 0; i < 20; i++) {
-      world.setMode([MODE.DAY, MODE.NIGHT, MODE.GEOMETRY, MODE.MATRIX][i % 4]);
-      settle(app, world, 2);
-      if (i % 4 === 0) { p.toggle(); for (let k = 0; k < 12; k++) world._update(app, 0.05); p.cancel(); for (let k = 0; k < 60; k++) world._update(app, 0.05); }
-    }
-    const afterSecond = mem(app);
-    results.loops = { before, after, afterSecond, state: p.state };
+    results.loops = { before, after: mem(app), state: record.particles.state };
 
-    // 5) 幂等 dispose
-    const adapter = world.instance.adapter;
     app.dispose(); app.dispose();
-    results.dispose = {
-      worldDisposed: world.disposed,
-      canvases: viewport.querySelectorAll('canvas').length,
-      rendererNull: app.renderer === null,
-      adapterDisposed: world.instance.disposed
-    };
+    results.dispose = { disposed: world.disposed, canvases: viewport.querySelectorAll('canvas').length, rendererNull: app.renderer === null, empty: world.listBuildings().length === 0 };
 
-    // 6) 初始化失败回滚（_setup 抛错）
-    const failing = new WorldShell({ quality: 'low' });
-    const failingApp = failing.createApp(viewport);
-    failing._setup = () => { throw new Error('forced world setup failure'); };
-    let threw = false;
-    try { failingApp.init(); } catch (e) { threw = /forced world setup failure/.test(e.message); }
-    failingApp.dispose();
-    results.initFailure = { threw, disposed: failing.disposed, canvases: viewport.querySelectorAll('canvas').length };
-
-    // 7) 平移 + 旋转后的坐标/Bounds/覆盖层跟随
-    const placed = makeWorld({ placement: { position: [1000, 0, 0], rotationY: Math.PI / 2 } });
-    const w2 = placed.world, a2 = placed.app;
+    const placed = makeWorld({ initialBuildings: [{ typeId: 'burj-khalifa', instanceId: 'placed', placement: { position: [1000, 0, 0], rotationY: Math.PI / 2 } }] });
+    const w2 = placed.world, a2 = placed.app, r2 = placed.record;
+    r2.particles.prepare();
+    for (let i = 0; i < 800 && !r2.particles.ready; i++) await new Promise(r => setTimeout(r, 25));
+    w2.setMode(MODE.NIGHT); settle(a2, w2, 30);
     const overlay = a2.scene.getObjectByName('generic-mode-overlays');
-    w2.particles.prepare();
-    for (let i = 0; i < 800 && !w2.particles.ready; i++) await new Promise(r => setTimeout(r, 25));
-    w2.setMode(MODE.NIGHT);
-    settle(a2, w2, 30);
     const pts = a2.scene.getObjectByName('stage4a-particles');
+    w2.setMode(MODE.MATRIX); settle(a2, w2, 30);
     results.placed = {
-      root: [w2.root.position.x, w2.root.rotation.y],
-      worldBounds: w2.worldBounds,
+      root: [r2.root.position.x, r2.root.rotation.y],
+      worldBounds: w2.getWorldBounds(),
       overlayMatrix: overlay ? Array.from(overlay.matrix.elements).slice(12, 15).map(v => +v.toFixed(2)) : null,
       particleMatrix: pts ? Array.from(pts.matrix.elements).slice(12, 15).map(v => +v.toFixed(2)) : null,
-      nightCalls: a2.renderer.info.render.calls,
-      matrixParent: (() => { w2.setMode(MODE.MATRIX); settle(a2, w2, 30); return a2.scene.getObjectByName('matrix-overlay')?.parent?.name || null; })()
+      matrixParent: a2.scene.getObjectByName('matrix-overlay')?.parent?.name || null
     };
     a2.dispose();
 

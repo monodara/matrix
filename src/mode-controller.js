@@ -519,9 +519,14 @@ export function createLegacyEnvironmentAdapter({ scene, renderer, sky = null, su
       }
       const half = t >= 0.5;
       scene.environment = half ? toEnv.environment : fromEnv.environment;
-      if (sky) sky.visible = half ? toEnv.sky : fromEnv.skyVisible;
-      if (sun && sun.castShadow !== (half ? toEnv.shadow : fromEnv.sunShadow)) {
-        sun.castShadow = half ? toEnv.shadow : fromEnv.sunShadow;
+      // DAY 预设来自 snapshot（skyVisible/sunShadow），非 DAY 预设使用 sky/shadow。
+      // 两者必须都能被解释，否则显式回到 DAY 时 sky.visible 会被写成 undefined。
+      if (sky) {
+        sky.visible = half ? (toEnv.sky ?? toEnv.skyVisible) : (fromEnv.skyVisible ?? fromEnv.sky);
+      }
+      const targetShadow = half ? (toEnv.shadow ?? toEnv.sunShadow) : (fromEnv.sunShadow ?? fromEnv.shadow);
+      if (sun && sun.castShadow !== targetShadow) {
+        sun.castShadow = targetShadow;
         if (renderer && renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
       }
     }
