@@ -68,7 +68,7 @@ GPU timer **NOT_RUN**；未宣称 60 FPS 达标。粒子 buffer 估算 60,000×5
 
 - Stage 6C 基线标签：`stage6c-accepted` → `0f2e635`。
 - 前置补充：`786d52c`。
-- Stage 6D.1 主体：待记录。
+- Stage 6D.1 主体：`bccc94a`（`feat(stage6d1): manage multiple independent building instances`）。
 - 历史：Stage 6C `0096df3` / `17044c5` / `dc0e6de`。
 
 ## 7. NOT_RUN / 技术债
