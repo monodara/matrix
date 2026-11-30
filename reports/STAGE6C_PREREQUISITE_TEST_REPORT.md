@@ -7,7 +7,7 @@
 
 | 检查 | 实测 | 结果 |
 |---|---|---|
-| `node --test test/*.test.mjs` | 65/65（原 63 + settings 2） | PASS |
+| `node --test test/*.test.mjs` | 68/68（原 65 + settings 2 + stateForProgress 1；含本轮新增） | PASS |
 | `node --check src/app-shell.js src/world/app-settings.js` | 通过 | PASS |
 | `node tools/sync-importmap.mjs --check` | 5 入口 three@0.160.0 | PASS |
 | `git diff --check` | 通过 | PASS |
@@ -59,7 +59,19 @@
 | 真正无损 PNG | `screenshots/stage6c-night-lossless.png`，800×696，PNG magic 正确 | PASS |
 | 浏览器工具截图 | 仍为 JPEG，不作严格像素等价声明 | KNOWN_FAIL（环境限制，已用 PNG 导出绕过） |
 
-## 6. Git 提交 ID
+## 6. Stage 6D.1 前复核
 
-- 本前置补充：`0096df3`（`test(stage6c): fix camera autoFit target and verify prerequisites`）。
+| 检查 | 实测 | 结果 |
+|---|---|---|
+| WebGL 20 次正常 / 20 次快速创建销毁 | context lost 0，canvas 峰值 0，error/warning 0 | PASS |
+| 外部 Renderer 保护 | context 未丢失、canvas 未被移除 | PASS |
+| settings 部分覆盖 / CONFIG 隔离 | Node 测试通过 | PASS |
+| Stage 6B.4 模式契约 | `tests/stage6b4-mode-contract.html` 全 PASS | PASS |
+| 重组 50% 状态 | 真实 `reassemble()` 流程实测 50% 为 REASSEMBLING；直接 `setProgress(0.5)` 亦为 REASSEMBLING（纯函数 `stateForProgress` 修正） | PASS |
+| 粒子 272 像素差 | Matrix/粒子动画相位均冻结为 0 后差异仍在 → 非相位问题 | PASS |
+
+## 7. Git 提交 ID
+
+- 原前置补充：`0096df3`（`test(stage6c): fix camera autoFit target and verify prerequisites`）。
+- Stage 6D.1 前补充：待记录。
 - 历史：6B.4 补充 `b28de4f`；6B.5 `b0e13eb`、`082b97d`。

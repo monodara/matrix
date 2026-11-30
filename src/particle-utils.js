@@ -149,6 +149,18 @@ export function showVisibilityScale(progress) {
   return Math.max(0, Math.min(1, 1 - progress));
 }
 
+/**
+ * setProgress() 直接设定进度时的状态推断。
+ * 中间进度必须保留调用方已声明的方向（REASSEMBLING vs DISINTEGRATING），
+ * 不能仅凭 progress 数值把重组 50% 误报为 DISINTEGRATING。
+ */
+export function stateForProgress(state, progress) {
+  const EPS = 1e-6;
+  if (progress >= 1 - EPS) return STATE.PARTICLES;
+  if (progress <= EPS) return STATE.INTACT;
+  return state === STATE.REASSEMBLING ? STATE.REASSEMBLING : STATE.DISINTEGRATING;
+}
+
 /** 按目标进度到达端点后的状态推进 */
 export function settleState(state, progress) {
   const EPS = 1e-6;

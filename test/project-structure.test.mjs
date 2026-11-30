@@ -99,7 +99,7 @@ test('建筑可见性由单一控制器写入', () => {
 
 test('调试进度不会产生不可表示状态', () => {
   const source = read(join(SRC, 'particle-system.js'));
-  assert.match(source, /progress <= 1e-6 \? STATE\.INTACT[\s\S]{0,40}STATE\.DISINTEGRATING/);
+  assert.match(source, /stateForProgress\(state, progress\)/, '中间进度必须保留演出方向');
 });
 
 test('零透明度覆盖层不参与绘制', () => {

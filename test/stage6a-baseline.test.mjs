@@ -34,10 +34,9 @@ test('Generator 哈希与基线条件文件一致', () => {
 
 test('Stage 6A 未改动任何已验收视觉模块或 Stage 5 入口', () => {
   // 6B.1/6B.2/6B.3 分别授权 matrix-effect / dissolve-material / particle-system + visibility-controller
+  // 6D.1 前置授权为 particle-utils 增加 stateForProgress（纯函数，方向感知状态推断）
   const locked = [
     'src/matrix-atlas.js',
-    'src/particle-utils.js',
-
     'index-stage5.html'
   ];
   for (const file of locked) {

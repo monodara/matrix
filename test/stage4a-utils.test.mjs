@@ -13,8 +13,18 @@ import {
   allocateCounts,
   transitionFor,
   settleState,
+  stateForProgress,
   showVisibilityScale
 } from '../src/particle-utils.js';
+
+test('setProgress 中间进度保留演出方向（重组 50% 不得误报 DISINTEGRATING）', () => {
+  assert.equal(stateForProgress(STATE.REASSEMBLING, 0.5), STATE.REASSEMBLING);
+  assert.equal(stateForProgress(STATE.DISINTEGRATING, 0.5), STATE.DISINTEGRATING);
+  assert.equal(stateForProgress(STATE.PARTICLES, 0.5), STATE.DISINTEGRATING);
+  assert.equal(stateForProgress(STATE.INTACT, 0.5), STATE.DISINTEGRATING);
+  assert.equal(stateForProgress(STATE.REASSEMBLING, 0), STATE.INTACT);
+  assert.equal(stateForProgress(STATE.DISINTEGRATING, 1), STATE.PARTICLES);
+});
 
 test('stable ID: encode/decode roundtrip and no collisions', () => {
   const seen = new Set();

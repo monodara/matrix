@@ -76,3 +76,16 @@
 ## 6. 结论
 
 前置补充验证无阻塞性缺陷；相机 target 缺陷已最小修复并通过视锥实测。继续 Stage 6C 单建筑 WorldShell 集成。
+
+## 7. Stage 6D.1 前复核（2026-11-30）
+
+| 要求 | 核实结果 | 分类 |
+|---|---|---|
+| WebGL Context 20 次创建销毁最终结果 | 正常生命周期 20 次 context lost 0、canvas 峰值 0；快速 20 次 canvas 峰值 0；42 条 console 中 error/warning 0。`forceContextLoss()` 只在自有 Renderer 上调用 | PASS |
+| 外部 Renderer 所有权保护 | 注入 Renderer 在 shell dispose 后 context 未丢失、canvas 未被移除；`ownsRenderer=false` | PASS |
+| settings 部分覆盖与配置隔离 | `resolveAppSettings()` 浅合并保留默认；实例修改不污染 CONFIG；两实例 shadow 独立；Node 测试通过 | PASS |
+| Stage 6B.4 模式契约补充 | `tests/stage6b4-mode-contract.html` 全部 PASS（隔离、快速切换、中断、真实演出锁、能力缺失、环境所有权） | PASS |
+| 重组 50% 为何报 DISINTEGRATING | 根因：`particle-system.js` 的 `setProgress()` 只按 progress 数值推断状态，忽略方向。`transitionFor(REASSEMBLE)` 的真实流程会给出 REASSEMBLING，报告中的 0.5 是测试直接设进度的产物。**已最小修正**：新增纯函数 `stateForProgress(state, progress)` 保留中间进度的方向；实测真实 `reassemble()` 在 50% 为 REASSEMBLING，直接 `setProgress(0.5)` 亦保持 REASSEMBLING | PASS（最小修正） |
+| 完全粒子态 272 像素差的动画相位 | 对比脚本已把 Matrix `uTime`、粒子 `uTime`/`uFloatTime` 全部冻结为 0；差异仍为 272 像素（均值 0.01494/255），因此与相位无关，来源是两独立 WebGL 上下文的点精灵光栅化 | PASS（已控制相位） |
+
+未重新开启粒子数学专项；hash-wrap 精度、GPU timer、跨 GPU 确定性仍为技术债。

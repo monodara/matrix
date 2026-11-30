@@ -22,7 +22,8 @@ import {
   decodeStableId,
   allocateCounts,
   transitionFor,
-  settleState
+  settleState,
+  stateForProgress
 } from './particle-utils.js';
 
 const CATEGORY_NAMES_FROZEN = Object.freeze(CATEGORY_NAMES.slice());
@@ -613,7 +614,7 @@ export function createParticleSystem({ scene, generator, building = null, render
       if (matrixEffect && matrixEffect.active) matrixEffect.setDissolve(progress);
       if (progress > 0) { dissolve.beginShadowless(); dissolve.setDissolve(progress); }
       else { dissolve.reset(); uniforms.uFloatTime.value = 0; }
-      state = progress >= 1 - 1e-6 ? STATE.PARTICLES : progress <= 1e-6 ? STATE.INTACT : STATE.DISINTEGRATING;
+      state = stateForProgress(state, progress);
       settleVisuals();
     },
 
